@@ -54,6 +54,9 @@ void Mqtt::begin() {
   _illuminance_availability_topic = base + "/light_sensor/availability";
   _auto_brightness_state_topic = base + "/matrix/auto_brightness/state";
   _auto_brightness_command_topic = base + "/matrix/auto_brightness/set";
+  _time_source_state_topic = base + "/clock/source";
+  _rtc_temperature_state_topic = base + "/rtc/temperature";
+  _rtc_availability_topic = base + "/rtc/availability";
 
   _server = server;
   _mqtt_client.setServer(_server.c_str(), port);
@@ -99,6 +102,8 @@ bool Mqtt::connect() {
   publishGifOrderState();
   publishIlluminance(true);
   publishAutoBrightnessState();
+  publishTimeSource();
+  publishRtcTemperature();
   return true;
 }
 
@@ -207,6 +212,7 @@ void Mqtt::publishDiscovery() {
   }
 
   publishLightSensorDiscovery(prefix);
+  publishClockDiscovery(prefix);
 }
 
 /**
@@ -260,6 +266,59 @@ void Mqtt::publishLightSensorDiscovery(const std::string& prefix) {
   if (!_mqtt_client.publish(auto_brightness_topic.c_str(), payload.c_str(),
                             true)) {
     Serial.println("MQTT: Failed to publish auto brightness discovery!");
+  }
+}
+
+/**
+ * Function used to publish the discovery of the clock entities, the
+ * temperature of the RTC is removed if no RTC is connected
+ */
+void Mqtt::publishClockDiscovery(const std::string& prefix) {
+  // Source of the time as enum sensor
+  JsonDocument time_source;
+  addDevice(time_source);
+  time_source["name"] = "Time source";
+  time_source["unique_id"] = _node_id + "_time_source";
+  time_source["device_class"] = "enum";
+  time_source["entity_category"] = "diagnostic";
+  time_source["icon"] = "mdi:clock-check-outline";
+  for (const char* option : TIME_SOURCES) time_source["options"].add(option);
+  time_source["availability_topic"] = _availability_topic;
+  time_source["state_topic"] = _time_source_state_topic;
+  std::string payload;
+  serializeJson(time_source, payload);
+  if (!_mqtt_client.publish(
+          (prefix + "/sensor/" + _node_id + "/time_source/config").c_str(),
+          payload.c_str(), true)) {
+    Serial.println("MQTT: Failed to publish time source discovery!");
+  }
+
+  std::string temperature_topic =
+      prefix + "/sensor/" + _node_id + "/rtc_temperature/config";
+  if (!_handlers.get_rtc_temperature) {
+    // An empty retained payload removes the entity
+    _mqtt_client.publish(temperature_topic.c_str(), "", true);
+    return;
+  }
+
+  // Temperature of the RTC, unavailable while it is not responding
+  JsonDocument temperature;
+  addDevice(temperature);
+  temperature["name"] = "RTC temperature";
+  temperature["unique_id"] = _node_id + "_rtc_temperature";
+  temperature["device_class"] = "temperature";
+  temperature["state_class"] = "measurement";
+  temperature["unit_of_measurement"] = "\u00b0C";
+  temperature["suggested_display_precision"] = 1;
+  temperature["entity_category"] = "diagnostic";
+  temperature["availability_mode"] = "all";
+  temperature["availability"][0]["topic"] = _availability_topic;
+  temperature["availability"][1]["topic"] = _rtc_availability_topic;
+  temperature["state_topic"] = _rtc_temperature_state_topic;
+  payload.clear();
+  serializeJson(temperature, payload);
+  if (!_mqtt_client.publish(temperature_topic.c_str(), payload.c_str(), true)) {
+    Serial.println("MQTT: Failed to publish RTC temperature discovery!");
   }
 }
 
@@ -360,6 +419,32 @@ void Mqtt::publishAutoBrightnessState() {
   if (!_mqtt_client.connected() || !_handlers.get_auto_brightness) return;
   _mqtt_client.publish(_auto_brightness_state_topic.c_str(),
                        _handlers.get_auto_brightness() ? "ON" : "OFF", true);
+}
+
+/**
+ * Function used to publish the source of the current time
+ */
+void Mqtt::publishTimeSource() {
+  if (!_mqtt_client.connected() || !_handlers.get_time_source) return;
+  _mqtt_client.publish(_time_source_state_topic.c_str(),
+                       _handlers.get_time_source(), true);
+}
+
+/**
+ * Function used to publish the temperature of the RTC, it only changes
+ * about once a minute, so no throttling is needed
+ */
+void Mqtt::publishRtcTemperature() {
+  if (!_mqtt_client.connected() || !_handlers.get_rtc_temperature) return;
+  float temperature = _handlers.get_rtc_temperature();
+  bool available = !std::isnan(temperature);
+  if (available) {
+    char value[16];
+    snprintf(value, sizeof(value), "%.2f", temperature);
+    _mqtt_client.publish(_rtc_temperature_state_topic.c_str(), value, true);
+  }
+  _mqtt_client.publish(_rtc_availability_topic.c_str(),
+                       available ? "online" : "offline", true);
 }
 
 /**

@@ -65,13 +65,43 @@ static JsonVariant create(JsonDocument& doc, const char* path) {
 }
 
 /**
+ * Settings that were moved, configurations of older firmware still store
+ * them at the old location
+ */
+struct MovedSetting {
+  const char* old_path;
+  const char* path;
+};
+
+// clang-format off
+static constexpr MovedSetting MOVED_SETTINGS[] = {
+  // The I2C bus is shared by the light sensor and the real time clock
+  {"sensor/light/pins/sda", "bus/i2c/pins/sda"},
+  {"sensor/light/pins/scl", "bus/i2c/pins/scl"},
+};
+// clang-format on
+
+/**
+ * Function used to look up the value of a setting, falling back to its old
+ * location if it was moved
+ */
+static JsonVariantConst findSetting(const JsonDocument& doc, const char* path) {
+  JsonVariantConst value = find(doc, path);
+  if (!value.isNull()) return value;
+  for (const MovedSetting& moved : MOVED_SETTINGS) {
+    if (strcmp(moved.path, path) == 0) return find(doc, moved.old_path);
+  }
+  return value;
+}
+
+/**
  * Function used to apply the values of a JSON document to the settings.
  * Missing, invalid or out of range values keep their current value.
  */
 static void fromJson(const JsonDocument& doc) {
   for (size_t i = 0; i < settings::count; i++) {
     const settings::Setting& setting = settings::all[i];
-    JsonVariantConst value = find(doc, setting.path);
+    JsonVariantConst value = findSetting(doc, setting.path);
     if (value.isNull()) continue;
     std::visit(
         [&value, &setting](auto* target) {

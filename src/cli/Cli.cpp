@@ -31,9 +31,13 @@ using storage::settings::Setting;
  * @param on_change Invoked after a setting was changed, used to apply
  *                  settings that take effect immediately
  * @param actions Actions added to the menus
+ * @param on_info Prints additional lines of the info screen, optional
  */
-Cli::Cli(ChangeHandler on_change, std::vector<Action> actions)
-    : _on_change(std::move(on_change)), _actions(std::move(actions)) {}
+Cli::Cli(ChangeHandler on_change, std::vector<Action> actions,
+         InfoHandler on_info)
+    : _on_change(std::move(on_change)),
+      _on_info(std::move(on_info)),
+      _actions(std::move(actions)) {}
 
 void Cli::begin() {
   Serial.println("CLI: Press Enter to open the configuration menu");
@@ -92,6 +96,8 @@ void Cli::handleLine(const std::string& line) {
 
   if (_editing) {
     handleSettingInput(input);
+  } else if (_inputting) {
+    handleActionInput(input);
   } else if (_confirming || _confirm_reboot) {
     handleConfirmation(input);
   } else {
@@ -141,6 +147,11 @@ void Cli::select(const Entry& entry) {
     Serial.printf("Current value: %s, allowed: %s\r\n",
                   _editing->toString().c_str(), _editing->range().c_str());
     Serial.println("Enter the new value, an empty line keeps the current one");
+  } else if (entry.action->input_hint) {
+    _inputting = entry.action;
+    Serial.printf("%s\r\n", entry.action->description);
+    Serial.printf("Enter e.g. %s, an empty line cancels\r\n",
+                  entry.action->input_hint);
   } else if (entry.action->confirm) {
     _confirming = entry.action;
     Serial.printf("%s, enter yes to continue\r\n", entry.action->description);
@@ -171,6 +182,16 @@ void Cli::handleSettingInput(const std::string& input) {
     Serial.println("Applied, save (s) to keep it after a reboot");
   }
   if (_on_change) _on_change(*setting);
+}
+
+void Cli::handleActionInput(const std::string& input) {
+  const Action* action = _inputting;
+  _inputting = nullptr;
+  if (input.empty()) {
+    Serial.println("Cancelled");
+    return;
+  }
+  action->run_with_input(input);
 }
 
 void Cli::handleConfirmation(const std::string& input) {
@@ -233,6 +254,7 @@ void Cli::printInfo() {
                 static_cast<unsigned long>(ESP.getFreeHeap()));
   Serial.printf("Uptime:    %lu s\r\n",
                 static_cast<unsigned long>(millis() / 1000));
+  if (_on_info) _on_info();
 }
 
 /**
@@ -300,6 +322,9 @@ void Cli::printMenu() {
 void Cli::printPrompt() {
   if (_editing) {
     Serial.printf("%s> ", _editing->name());
+  } else if (_inputting) {
+    const char* name = strrchr(_inputting->path, '/');
+    Serial.printf("%s> ", name ? name + 1 : _inputting->path);
   } else {
     // Unsaved changes are marked with a *
     Serial.printf("esPINDMD:/%s%s> ", _path.c_str(), _unsaved ? "*" : "");

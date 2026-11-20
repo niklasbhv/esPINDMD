@@ -39,7 +39,7 @@ void SystemController::begin() {
   // setup the matrix configuration
   display::matrix::Matrix::begin();
   display::matrix::Matrix::printLogo();
-  setupLightSensor();
+  setupI2c();
   // Index the GIFs if they changed, showing the number of indexed GIFs on
   // the matrix
   if (_sd->available()) {
@@ -71,13 +71,12 @@ void SystemController::begin() {
   _wifi->begin();
   Serial.println("SystemController: Initialized the hardware components!");
   Serial.println("SystemController: Initializing the software components...");
+  // setup the clock, restores the time from the RTC if available
+  _clock = std::make_unique<application::clock::Clock>();
+  _clock->begin(_rtc.get());
   _ota.begin();
   // setup MQTT if enabled
   if (network::mqtt::enable) setupMqtt();
-
-  // setup the clock
-  _clock = std::make_unique<application::clock::Clock>();
-  _clock->begin();
   // setup the gif library
   _gif.begin(LITTLE_ENDIAN_PIXELS);
   // setup the configuration menu
@@ -93,14 +92,16 @@ void SystemController::begin() {
 }
 
 /**
- * Function used to look for the optional light sensor. The I2C pins are
- * only used if they do not collide with the matrix or the SD card, as
- * starting the bus on them would break these.
+ * Function used to look for the optional devices on the I2C bus of the
+ * STEMMA QT / Qwiic port. The bus is only started if its pins do not
+ * collide with the matrix or the SD card, as starting it on them would
+ * break these. Without any device found, the pins are released again.
  */
-void SystemController::setupLightSensor() {
-  if (!sensor::light::enable) return;
+void SystemController::setupI2c() {
+  if (!sensor::light::enable && !rtc::enable) return;
   namespace matrix = display::matrix;
   namespace sd = storage::sd;
+  namespace i2c = bus::i2c;
   const int16_t used[] = {matrix::pins_r1, matrix::pins_g1,  matrix::pins_b1,
                           matrix::pins_r2, matrix::pins_g2,  matrix::pins_b2,
                           matrix::pins_a,  matrix::pins_b,   matrix::pins_c,
@@ -108,17 +109,25 @@ void SystemController::setupLightSensor() {
                           matrix::pins_oe, matrix::pins_clk, sd::pins_miso,
                           sd::pins_mosi,   sd::pins_clk,     sd::pins_cs};
   for (int16_t pin : used) {
-    if (pin >= 0 &&
-        (pin == sensor::light::pins_sda || pin == sensor::light::pins_scl)) {
+    if (pin >= 0 && (pin == i2c::pins_sda || pin == i2c::pins_scl)) {
       Serial.printf(
-          "SystemController: Light sensor pin %d is already in use, "
-          "continuing without it\r\n",
+          "SystemController: I2C pin %d is already in use, continuing "
+          "without the light sensor and the RTC\r\n",
           pin);
       return;
     }
   }
-  _light = std::make_unique<sensor::light::LightSensor>();
-  if (!_light->begin()) _light.reset();
+  if (!i2c::I2c::begin()) return;
+
+  if (sensor::light::enable) {
+    _light = std::make_unique<sensor::light::LightSensor>();
+    if (!_light->begin()) _light.reset();
+  }
+  if (rtc::enable) {
+    _rtc = std::make_unique<rtc::Ds3231>();
+    if (!_rtc->begin()) _rtc.reset();
+  }
+  if (!_light && !_rtc) i2c::I2c::end();
 }
 
 /**
@@ -179,6 +188,13 @@ void SystemController::setupMqtt() {
       return display::matrix::dimming_enable;
     };
   }
+  handlers.get_time_source = [this]() {
+    return application::clock::Clock::sourceName(_clock->source());
+  };
+  // The temperature of the RTC is only exposed if a RTC is connected
+  if (_rtc) {
+    handlers.get_rtc_temperature = [this]() { return _rtc->temperature(); };
+  }
   handlers.get_update_state = [this]() {
     const update::ota::Release& latest = _ota.latest();
     network::mqtt::UpdateState state;
@@ -234,6 +250,7 @@ void SystemController::setupCli() {
                        }
                      },
                      true});
+  addClockActions(actions);
 
   _cli = std::make_unique<cli::Cli>(
       [this](const storage::settings::Setting& setting) {
@@ -265,8 +282,91 @@ void SystemController::setupCli() {
           application::clock::Clock::applyTimezone();
         }
       },
-      std::move(actions));
+      std::move(actions), [this]() { printClockInfo(); });
   _cli->begin();
+}
+
+/**
+ * Function used to add the menu actions for setting and syncing the time
+ */
+void SystemController::addClockActions(std::vector<cli::Action>& actions) {
+  cli::Action set;
+  set.path = "application/clock/set";
+  set.description = "Set the local date and time";
+  set.confirm = false;
+  set.input_hint = "2026-11-20 14:30, 14:30 or @1795000000 (UTC)";
+  set.run_with_input = [this](const std::string& input) {
+    time_t utc;
+    std::string error;
+    if (!application::clock::Clock::parse(input, utc, error)) {
+      Serial.printf("Invalid time: %s\r\n", error.c_str());
+      return;
+    }
+    bool stored = _clock->set(utc);
+    Serial.printf("Time set to %s\r\n",
+                  _clock->format("%Y-%m-%d %H:%M:%S %Z").c_str());
+    if (stored) {
+      Serial.println("Stored in the RTC, kept across reboots");
+    } else if (_rtc) {
+      Serial.println("Failed to store the time in the RTC");
+    } else {
+      Serial.println("No RTC connected, the time is lost on power loss");
+    }
+    if (application::clock::ntp_enable) {
+      Serial.println("Note: NTP is enabled and overrides it on the next sync");
+    }
+  };
+  actions.push_back(std::move(set));
+
+  actions.push_back({"application/clock/sync",
+                     "Sync the time with the NTP server now",
+                     [this]() {
+                       if (!_clock->syncNow()) {
+                         Serial.println(
+                             "NTP is disabled, enable "
+                             "application/clock/ntp/enable first");
+                       } else if (WiFi.status() != WL_CONNECTED) {
+                         Serial.println(
+                             "Not connected to Wi-Fi, syncing as soon as "
+                             "it is connected");
+                       } else {
+                         Serial.println(
+                             "Requested a sync, check the time using the "
+                             "info (i)");
+                       }
+                     },
+                     false});
+}
+
+/**
+ * Function used to add the state of the clock and the I2C devices to the
+ * info screen of the menu
+ */
+void SystemController::printClockInfo() {
+  namespace clock = application::clock;
+  if (_clock && _clock->synced()) {
+    Serial.printf("Time:      %s (%s)\r\n",
+                  _clock->format("%Y-%m-%d %H:%M:%S %Z").c_str(),
+                  clock::Clock::sourceName(_clock->source()));
+  } else {
+    Serial.println("Time:      Unknown");
+  }
+  if (!_rtc) {
+    Serial.println("RTC:       Not connected");
+  } else if (!_rtc->responding()) {
+    Serial.println("RTC:       Not responding");
+  } else {
+    float temperature = _rtc->temperature();
+    Serial.printf("RTC:       DS3231, %s, %.2f C\r\n",
+                  _rtc->valid() ? "time valid" : "time lost", temperature);
+  }
+  if (!_light) {
+    Serial.println("Light:     Not connected");
+  } else if (!_light->responding()) {
+    Serial.println("Light:     Not responding");
+  } else {
+    Serial.printf("Light:     %.1f lx\r\n", _light->lux());
+  }
 }
 
 /**
@@ -362,6 +462,8 @@ void SystemController::systemLoop() {
     display::matrix::Matrix::setAmbientLevel(_light->level());
     if (_mqtt) _mqtt->publishIlluminance();
   }
+  if (_rtc && _rtc->loop() && _mqtt) _mqtt->publishRtcTemperature();
+  if (_clock && _clock->loop() && _mqtt) _mqtt->publishTimeSource();
 
   if (_config_dirty && millis() - _config_changed_at >= SAVE_DELAY_MS) {
     _config_dirty = false;

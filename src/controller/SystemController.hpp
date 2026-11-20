@@ -17,10 +17,12 @@
 #pragma once
 
 #include "application/Clock.hpp"
+#include "bus/I2c.hpp"
 #include "cli/Cli.hpp"
 #include "display/Matrix.hpp"
 #include "network/Mqtt.hpp"
 #include "network/Wifi.hpp"
+#include "rtc/Ds3231.hpp"
 #include "sensor/LightSensor.hpp"
 #include "storage/Configuration.hpp"
 #include "storage/Sd.hpp"
@@ -42,6 +44,8 @@ class SystemController {
   std::unique_ptr<network::wifi::Wifi> _wifi;
   // Optional, only set if a light sensor was found
   std::unique_ptr<sensor::light::LightSensor> _light;
+  // Optional, only set if a real time clock was found
+  std::unique_ptr<rtc::Ds3231> _rtc;
   // Software components
   std::unique_ptr<application::clock::Clock> _clock;
   std::unique_ptr<network::mqtt::Mqtt> _mqtt;
@@ -56,7 +60,9 @@ class SystemController {
   void wait(uint32_t ms);
   bool keepRendering();
   void runUpdate();
-  void setupLightSensor();
+  void setupI2c();
+  void addClockActions(std::vector<cli::Action>& actions);
+  void printClockInfo();
   void setupMqtt();
   void setupCli();
   bool healthy();

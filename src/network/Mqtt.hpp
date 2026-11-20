@@ -53,6 +53,8 @@ constexpr float ILLUMINANCE_CHANGE = 0.05f;
 // Options of the GIF order select
 constexpr const char* GIF_ORDER_RANDOM = "Random";
 constexpr const char* GIF_ORDER_SEQUENTIAL = "Sequential";
+// Options of the time source sensor, matching the names of the clock
+constexpr const char* TIME_SOURCES[] = {"None", "RTC", "NTP", "Manual"};
 
 /**
  * Colour of the text shown on the matrix
@@ -111,6 +113,11 @@ struct Handlers {
   std::function<float()> get_illuminance;
   std::function<void(bool enable)> on_auto_brightness;
   std::function<bool()> get_auto_brightness;
+  // Source of the current time, one of TIME_SOURCES
+  std::function<const char*()> get_time_source;
+  // Only set if a real time clock is connected. The temperature is NAN
+  // while the RTC provides no readings.
+  std::function<float()> get_rtc_temperature;
 };
 
 /**
@@ -118,7 +125,9 @@ struct Handlers {
  * (JSON schema) with on/off, brightness and text colour support, the
  * order of the GIFs as a select entity and the firmware as a Home
  * Assistant update entity. With a light sensor connected, the illuminance
- * is exposed as a sensor and the automatic brightness as a switch.
+ * is exposed as a sensor and the automatic brightness as a switch. The
+ * source of the time is exposed as a diagnostic sensor, as well as the
+ * temperature of the real time clock if one is connected.
  */
 class Mqtt {
  private:
@@ -143,6 +152,9 @@ class Mqtt {
   std::string _illuminance_availability_topic;
   std::string _auto_brightness_state_topic;
   std::string _auto_brightness_command_topic;
+  std::string _time_source_state_topic;
+  std::string _rtc_temperature_state_topic;
+  std::string _rtc_availability_topic;
   // Last published illuminance, negative if published as unavailable
   float _published_lux = -1;
   uint32_t _published_lux_at = 0;
@@ -152,6 +164,7 @@ class Mqtt {
   void addDevice(JsonDocument& doc);
   void publishDiscovery();
   void publishLightSensorDiscovery(const std::string& prefix);
+  void publishClockDiscovery(const std::string& prefix);
   void onMessage(char* topic, uint8_t* payload, size_t length);
   void onLightCommand(uint8_t* payload, size_t length);
 
@@ -164,6 +177,8 @@ class Mqtt {
   void publishGifOrderState();
   void publishIlluminance(bool force = false);
   void publishAutoBrightnessState();
+  void publishTimeSource();
+  void publishRtcTemperature();
   bool connected();
 };
 

@@ -41,9 +41,15 @@ struct Action {
   std::function<void()> run;
   // Ask for confirmation before running the action
   bool confirm;
+  // Actions requiring an input set a hint for the expected input and get
+  // the input passed instead of using run, an empty input cancels them
+  const char* input_hint = nullptr;
+  std::function<void(const std::string& input)> run_with_input;
 };
 
 using ChangeHandler = std::function<void(const storage::settings::Setting&)>;
+// Prints additional lines of the info screen
+using InfoHandler = std::function<void()>;
 
 /**
  * Menu based command line interface on the serial console. The menus
@@ -65,6 +71,7 @@ class Cli {
   };
 
   ChangeHandler _on_change;
+  InfoHandler _on_info;
   std::vector<Action> _actions;
 
   std::string _line;
@@ -75,6 +82,7 @@ class Cli {
   // Pending input for a setting or a confirmation of an action
   storage::settings::Setting* _editing = nullptr;
   const Action* _confirming = nullptr;
+  const Action* _inputting = nullptr;
   bool _confirm_reboot = false;
   bool _unsaved = false;
   bool _reboot_required = false;
@@ -84,6 +92,7 @@ class Cli {
   void handleMenuInput(const std::string& input);
   void handleSettingInput(const std::string& input);
   void handleConfirmation(const std::string& input);
+  void handleActionInput(const std::string& input);
   void select(const Entry& entry);
   void back();
   void save();
@@ -93,7 +102,8 @@ class Cli {
   void printPrompt();
 
  public:
-  Cli(ChangeHandler on_change, std::vector<Action> actions);
+  Cli(ChangeHandler on_change, std::vector<Action> actions,
+      InfoHandler on_info = nullptr);
   void begin();
   void loop();
 };

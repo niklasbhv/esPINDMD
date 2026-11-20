@@ -1,7 +1,7 @@
 {
   "info": {
     "title": "esPINDMD SDF (Semantic Definition Format) model",
-    "version": "2026-10-25",
+    "version": "2026-11-20",
     "copyright": "Copyright 2026 Niklas Meyer. All rights reserved.",
     "license": "https://www.apache.org/licenses/LICENSE-2.0"
   },
@@ -16,6 +16,7 @@
       "sdfRequired": [
         "#/sdfThing/esPINDMD/sdfObject/matrix",
         "#/sdfThing/esPINDMD/sdfObject/gif",
+        "#/sdfThing/esPINDMD/sdfObject/clock",
         "#/sdfThing/esPINDMD/sdfObject/firmware"
       ],
       "sdfObject": {
@@ -138,6 +139,108 @@
               "maximum": 255,
               "default": 10,
               "writable": true,
+              "observable": false,
+              "nullable": false
+            }
+          }
+        },
+        "clock": {
+          "label": "Clock",
+          "description": "Time shown on the matrix, synced with a NTP server, restored from the real time clock or set manually",
+          "sdfRequired": [
+            "#/sdfThing/esPINDMD/sdfObject/clock/sdfProperty/timeSource"
+          ],
+          "sdfProperty": {
+            "timeSource": {
+              "label": "Time source",
+              "description": "Source of the current time, None until the time is known",
+              "type": "string",
+              "enum": ["None", "RTC", "NTP", "Manual"],
+              "writable": false,
+              "observable": true,
+              "nullable": false
+            },
+            "ntpEnabled": {
+              "label": "NTP enabled",
+              "description": "Whether the time is synced with the NTP server, takes effect after a reboot",
+              "type": "boolean",
+              "default": true,
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            },
+            "ntpServer": {
+              "label": "NTP server",
+              "description": "Hostname or IP of the NTP server, takes effect after a reboot",
+              "type": "string",
+              "maxLength": 63,
+              "default": "pool.ntp.org",
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            },
+            "ntpInterval": {
+              "label": "NTP interval",
+              "description": "Time between two syncs with the NTP server, takes effect after a reboot",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "unit": "min",
+              "default": 60,
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            },
+            "timezone": {
+              "label": "Timezone",
+              "description": "POSIX timezone string used for the local time, e.g. CET-1CEST,M3.5.0,M10.5.0/3",
+              "type": "string",
+              "maxLength": 63,
+              "default": "CET-1CEST,M3.5.0,M10.5.0/3",
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            }
+          },
+          "sdfAction": {
+            "setTime": {
+              "label": "Set time",
+              "description": "Set the time manually, it is also stored in the real time clock if one is connected. With NTP enabled, the next sync overrides it.",
+              "sdfInputData": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "sync": {
+              "label": "Sync",
+              "description": "Sync the time with the NTP server now, only available with NTP enabled"
+            }
+          }
+        },
+        "rtc": {
+          "label": "Real time clock",
+          "description": "Optional DS3231 real time clock on the STEMMA QT / Qwiic port, keeps the time while the device is powered off. Only present if a RTC is detected on boot.",
+          "sdfRequired": [
+            "#/sdfThing/esPINDMD/sdfObject/rtc/sdfProperty/temperature"
+          ],
+          "sdfProperty": {
+            "temperature": {
+              "label": "Temperature",
+              "description": "Temperature measured by the RTC for its compensation, with a resolution of 0.25 degree Celsius. Null until the first reading and while the RTC is not responding.",
+              "type": "number",
+              "minimum": -128,
+              "maximum": 127.75,
+              "multipleOf": 0.25,
+              "unit": "Cel",
+              "writable": false,
+              "observable": true,
+              "nullable": true
+            },
+            "timeValid": {
+              "label": "Time valid",
+              "description": "Whether the RTC holds a valid time, false after its oscillator stopped, e.g. due to an empty battery, until the time is set again",
+              "type": "boolean",
+              "writable": false,
               "observable": false,
               "nullable": false
             }

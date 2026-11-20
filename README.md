@@ -19,6 +19,7 @@ esPINDMD supports the following features:
 - Support for MQTT including Home Assistant auto discovery
 - Support for over the air updates compatible with Home Assistant
 - Optional automatic dimming using a BH1750 light sensor
+- Optional DS3231 real time clock, keeping the time without network
 
 ## Setup the development environment
 
@@ -61,9 +62,26 @@ Enter the new value, an empty line keeps the current one
 brightness> 120
 ```
 
+Entries are selected by their number. Changes to the colour of the clock and the brightness are applied immediately, other changes take effect after saving (`s`) and rebooting (`r`). Besides the settings, the menu offers actions to reset the Wi-Fi credentials (`network/wifi/reset`), to set and sync the time (`application/clock/set`, `application/clock/sync`) and to check for and install firmware updates (`update/check`, `update/install`). The info screen (`i`) shows the current time and its source as well as the state of the light sensor and the real time clock.
+
+## Time
+
 The time zone (`application/clock/ntp/timezone`) is set as a POSIX time zone string, e.g. `CET-1CEST,M3.5.0,M10.5.0/3` for central Europe. The strings for all regions can be found in the [POSIX time zone database](https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv).
 
-Entries are selected by their number. Changes to the colour of the clock and the brightness are applied immediately, other changes take effect after saving (`s`) and rebooting (`r`). Besides the settings, the menu offers actions to reset the Wi-Fi credentials (`network/wifi/reset`) and to check for and install firmware updates (`update/check`, `update/install`).
+By default the time is synced with the NTP server (`application/clock/ntp/server`) every `application/clock/ntp/interval` minutes. For setups without internet access, NTP can be turned off using `application/clock/ntp/enable`. The time can also be set manually using the `application/clock/set` action of the menu:
+
+```
+esPINDMD:/application/clock> 3
+Set the local date and time
+Enter e.g. 2026-11-20 14:30, 14:30 or @1795000000 (UTC), an empty line cancels
+set> 2026-11-20 14:30
+Time set to 2026-11-20 14:30:00 CET
+Stored in the RTC, kept across reboots
+```
+
+The time is entered as local time, seconds are optional and a time without a date keeps the current date. A UNIX timestamp prefixed with `@` sets the time in UTC, e.g. using `date +@%s` on a computer. With NTP enabled, a manually set time gets overridden on the next sync.
+
+Without a real time clock, the time is unknown after powering on until it is synced with NTP or set manually, the clock shows `--:--` until then. With a real time clock connected, see [Real Time Clock](#real-time-clock), the time is restored from it on boot and is available right away, also without network.
 
 ## Firmware Updates
 
@@ -120,16 +138,28 @@ The following pinouts are designed to be used with these boards as well as the A
 | CLK       | GPIO18 | GPIO7    |         |
 | CS        | GPIO5  | GPIO4    |         |
 
+### STEMMA QT / Qwiic Port
+
+The optional light sensor and real time clock are connected to the I2C bus of the STEMMA QT / Qwiic port, they can be daisy chained. Both are detected on boot. The pins are set using `bus/i2c/pins/sda` and `bus/i2c/pins/scl`, if they are already used by the matrix or the SD reader, the bus is not started. Configurations of older firmware storing the pins at `sensor/light/pins` are migrated automatically.
+
+| I2C | ESP32 (IoT RedBoard) | ESP32-S3 (Metro) | Default      |
+|:---:|:--------------------:|:----------------:|:------------:|
+| SDA | GPIO21               | GPIO47           | SDA of board |
+| SCL | GPIO22               | GPIO48           | SCL of board |
+
 ### Light Sensor
 
-A BH1750 light sensor, e.g. the [Adafruit BH1750](https://www.adafruit.com/product/4681), can be connected to the STEMMA QT / Qwiic port to dim the matrix based on the ambient light. The sensor is optional and detected on boot, without it the brightness stays fixed.
+A BH1750 light sensor, e.g. the [Adafruit BH1750](https://www.adafruit.com/product/4681), can be connected to the STEMMA QT / Qwiic port to dim the matrix based on the ambient light. The sensor is optional, without it the brightness stays fixed.
 
-| Light Sensor | ESP32 (IoT RedBoard) | ESP32-S3 (Metro) | Default      |
-|:------------:|:--------------------:|:----------------:|:------------:|
-| SDA          | GPIO21               | GPIO47           | SDA of board |
-| SCL          | GPIO22               | GPIO48           | SCL of board |
+With a sensor connected, `display/matrix/brightness` is used in bright light and the matrix is dimmed down to `display/matrix/dimming/min` in the dark. The full brightness is reached at `sensor/light/lux` lux (300 by default), lower values dim the matrix earlier. Setting `display/matrix/dimming/enable` to `off` turns the automatic brightness off while keeping the sensor readings, `sensor/light/enable` set to `off` ignores a connected sensor entirely. With MQTT enabled, the illuminance shows up as a sensor and the automatic brightness as a switch in Home Assistant, both only if a sensor is connected.
 
-With a sensor connected, `display/matrix/brightness` is used in bright light and the matrix is dimmed down to `display/matrix/dimming/min` in the dark. The full brightness is reached at `sensor/light/lux` lux (300 by default), lower values dim the matrix earlier. Setting `display/matrix/dimming/enable` to `off` turns the automatic brightness off while keeping the sensor readings, `sensor/light/enable` set to `off` ignores a connected sensor entirely. With MQTT enabled, the illuminance shows up as a sensor and the automatic brightness as a switch in Home Assistant, both only if a sensor is connected. If the I2C pins are already used by the matrix or the SD reader, the sensor is skipped.
+### Real Time Clock
+
+A DS3231 real time clock, e.g. the [Adafruit DS3231 Precision RTC](https://www.adafruit.com/product/5188), can be connected to the STEMMA QT / Qwiic port to keep the time while the esPINDMD is powered off, using its backup battery. The time is stored in UTC, so changing the time zone does not affect it.
+
+On boot, the time is restored from the real time clock. Every NTP sync and every manually set time updates the real time clock, which keeps it accurate. Without a recent NTP sync, the system time is corrected using the far more accurate real time clock once an hour. If the real time clock lost its time, e.g. due to an empty battery, this is reported on the serial console and the time is unknown until the next NTP sync or until it is set manually. Setting `rtc/enable` to `off` ignores a connected real time clock.
+
+With MQTT enabled, the source of the time (`None`, `RTC`, `NTP` or `Manual`) shows up as a diagnostic sensor in Home Assistant, as well as the temperature of the real time clock if one is connected.
 
 ## License
 

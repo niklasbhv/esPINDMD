@@ -23,10 +23,6 @@ namespace sensor::light {
 
 // Use the light sensor if one is connected
 inline bool enable = true;
-// Defaults to the I2C pins of the board, which are the pins of the
-// STEMMA QT / Qwiic connector on the supported boards
-inline int8_t pins_sda = SDA;
-inline int8_t pins_scl = SCL;
 // Ambient light at which the full brightness is used
 inline uint16_t full_lux = 300;
 
@@ -37,7 +33,6 @@ constexpr uint8_t CMD_POWER_ON = 0x01;
 constexpr uint8_t CMD_CONTINUOUS_HIGH_RES = 0x10;
 // Raw values are divided by this factor to get lux, see the datasheet
 constexpr float LUX_FACTOR = 1.2f;
-constexpr uint32_t I2C_FREQUENCY = 100000;
 constexpr uint32_t READ_INTERVAL_MS = 1000;
 // Time between attempts to reach a sensor that stopped responding
 constexpr uint32_t RETRY_INTERVAL_MS = 10000;
@@ -48,8 +43,9 @@ constexpr uint8_t LEVEL_HYSTERESIS = 3;
 
 /**
  * Optional BH1750 ambient light sensor, e.g. the Adafruit BH1750 connected
- * to the STEMMA QT port. Provides a level for dimming the matrix, from
- * 0 in the dark up to 255 at full_lux and above.
+ * to the STEMMA QT port. The I2C bus needs to be started beforehand. Provides a
+ * level for dimming the matrix, from 0 in the dark up to 255 at full_lux and
+ * above.
  */
 class LightSensor {
  private:

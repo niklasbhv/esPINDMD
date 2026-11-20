@@ -30,17 +30,12 @@ static bool command(uint8_t address, uint8_t cmd) {
 }
 
 /**
- * Function used to search for the sensor on the I2C bus. If no sensor is
- * found, the pins are released again so they stay usable otherwise.
+ * Function used to search for the sensor on the I2C bus
  *
  * @return true if a sensor was found
  */
 bool LightSensor::begin() {
   Serial.println("LightSensor: Initializing the light sensor component...");
-  if (!Wire.begin(pins_sda, pins_scl, I2C_FREQUENCY)) {
-    Serial.println("LightSensor: Failed to start the I2C bus");
-    return false;
-  }
   for (uint8_t address : ADDRESSES) {
     _address = address;
     if (configure()) {
@@ -50,7 +45,6 @@ bool LightSensor::begin() {
     }
   }
   Serial.println("LightSensor: No light sensor found, continuing without it");
-  Wire.end();
   return false;
 }
 
