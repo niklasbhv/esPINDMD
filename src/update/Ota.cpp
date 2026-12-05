@@ -22,7 +22,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_ota_ops.h>
-#include <mbedtls/sha256.h>
+#include <psa/crypto.h>
 
 #include <memory>
 
@@ -229,9 +229,15 @@ bool Ota::download(HTTPClient& http, const ProgressCallback& progress) {
     return false;
   }
 
-  mbedtls_sha256_context sha;
-  mbedtls_sha256_init(&sha);
-  mbedtls_sha256_starts(&sha, 0);
+  // PSA Crypto replaced the legacy mbedtls hashing API with mbedtls 4,
+  // the ESP32 port uses the hardware SHA accelerator underneath
+  psa_hash_operation_t sha = PSA_HASH_OPERATION_INIT;
+  if (psa_crypto_init() != PSA_SUCCESS ||
+      psa_hash_setup(&sha, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+    Serial.println("OTA: Failed to initialize SHA256");
+    Update.abort();
+    return false;
+  }
 
   auto* stream = http.getStreamPtr();
   uint8_t buffer[1024];
@@ -251,7 +257,7 @@ bool Ota::download(HTTPClient& http, const ProgressCallback& progress) {
     size_t chunk = std::min(
         {available, sizeof(buffer), static_cast<size_t>(length) - written});
     size_t read = stream->readBytes(buffer, chunk);
-    mbedtls_sha256_update(&sha, buffer, read);
+    psa_hash_update(&sha, buffer, read);
     if (Update.write(buffer, read) != read) {
       Serial.printf("OTA: %s\r\n", Update.errorString());
       break;
@@ -267,11 +273,18 @@ bool Ota::download(HTTPClient& http, const ProgressCallback& progress) {
     }
   }
 
-  uint8_t digest[32];
-  mbedtls_sha256_finish(&sha, digest);
-  mbedtls_sha256_free(&sha);
+  uint8_t digest[PSA_HASH_LENGTH(PSA_ALG_SHA_256)];
+  size_t digest_length = 0;
+  psa_status_t status =
+      psa_hash_finish(&sha, digest, sizeof(digest), &digest_length);
+  psa_hash_abort(&sha);
 
   if (written != static_cast<size_t>(length)) {
+    Update.abort();
+    return false;
+  }
+  if (status != PSA_SUCCESS || digest_length != sizeof(digest)) {
+    Serial.println("OTA: Failed to compute SHA256");
     Update.abort();
     return false;
   }
