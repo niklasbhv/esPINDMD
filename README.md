@@ -31,7 +31,7 @@ pio run -e adafruit_metro_esp32s3 -t upload       # build and flash the firmware
 pio device monitor                                # open the serial console
 ```
 
-The available environments are `esp32dev`, `sparkfun_esp32_iot_redboard`, `esp32-s3-devkitm-1` and `adafruit_metro_esp32s3`. The code is formatted using `make format`.
+The available environments are `esp32dev`, `sparkfun_esp32_iot_redboard_8mb`, `sparkfun_esp32_iot_redboard_16mb`, `esp32-s3-devkitm-1` and `adafruit_metro_esp32s3`. The code is formatted using `make format`.
 
 ## Setup the esPINDMD
 
@@ -105,7 +105,7 @@ The `interval` sets the hours between two checks, `0` only checks on boot. A new
 
 The esPINDMD is designed around but not limited to the Adafruit Metro lineup as well as the Sparkfun IoT RedBoard lineup. For the respective version of the ESP32, the following boards are officially supported:
 
-- Sparkfun IoT RedBoard ESP32
+- Sparkfun IoT RedBoard ESP32 (8MB or 16MB flash)
 - Adafruit Metro ESP32-S3
 
 The following pinouts are designed to be used with these boards as well as the Adafruit RGB Matrix Shield. Every other board will have the default column for its pin definitions.
