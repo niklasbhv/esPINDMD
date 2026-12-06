@@ -68,7 +68,7 @@
       "tls": false,
       "credentials": {
         "username": "",
-        "password": ""
+        "password": null
       },
       "client": {
         "id": ""
@@ -76,7 +76,7 @@
     },
     "wifi": {
       "ssid": "",
-      "password": ""
+      "password": null
     },
     "web": {
       "username": "admin",

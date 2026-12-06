@@ -153,6 +153,17 @@ bool unsealClientKey(const std::string& sealed, std::string& key_pem) {
 
 }  // namespace
 
+bool consumePassword() {
+  bool changed = password != stored_password;
+  stored_password = password;
+  wipe(password);
+  if (changed) {
+    Serial.println(stored_password.empty() ? "MQTT: Removed the password"
+                                           : "MQTT: Stored the new password");
+  }
+  return changed;
+}
+
 /**
  * Constructor of the Mqtt class
  *
@@ -230,7 +241,8 @@ bool Mqtt::connect() {
   Serial.printf("MQTT: Connecting to %s:%u%s...\r\n", _server.c_str(), port,
                 tls ? " using TLS" : "");
   const char* user = username.empty() ? nullptr : username.c_str();
-  const char* pass = password.empty() ? nullptr : password.c_str();
+  const char* pass =
+      stored_password.empty() ? nullptr : stored_password.c_str();
   // The last will marks the device as unavailable if the connection drops
   if (!_mqtt_client.connect(_client_id.c_str(), user, pass,
                             _availability_topic.c_str(), 0, true, "offline")) {

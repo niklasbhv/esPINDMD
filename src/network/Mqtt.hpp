@@ -31,8 +31,16 @@ inline bool enable = false;
 inline std::string server = "mqtt.example.org";
 inline uint16_t port = 1883;
 inline std::string username = "";
+// Password as entered in the configuration file, the menu or the web
+// interface. The broker needs the password itself, so it can't be hashed.
+// It is moved to stored_password right away, which is only kept in the
+// internal flash and never written to the configuration file.
 inline std::string password = "";
+inline std::string stored_password = "";
 inline std::string client_id = "";
+
+// Moves the entered password to stored_password, true if it changed
+bool consumePassword();
 // Connect using TLS (MQTTS)
 inline bool tls = false;
 

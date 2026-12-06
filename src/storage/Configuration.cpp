@@ -19,13 +19,12 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 
+#include <vector>
+
 #include "Sd.hpp"
 #include "Settings.hpp"
 
 namespace storage::configuration {
-
-// Invoked after loading or importing, see Configuration::onLoaded
-static std::function<void()> loaded_handler;
 
 /**
  * Function used to look up the value of a setting in the JSON document,
@@ -100,19 +99,22 @@ static JsonVariantConst findSetting(const JsonDocument& doc, const char* path) {
 /**
  * Function used to apply the values of a JSON document to the settings.
  * Missing, null, invalid or out of range values keep their current value.
+ * Assigned transient settings are consumed after all values were applied,
+ * as they may depend on others, e.g. the Wi-Fi password on the SSID.
  *
- * @return true if a transient setting was assigned, which then has to be
- *         consumed
+ * @return true if a transient setting was assigned, the configuration has
+ *         to be saved then so the value is not applied again
  */
 static bool fromJson(const JsonDocument& doc) {
   bool transient_assigned = false;
+  std::vector<bool> assigned(settings::count, false);
   for (size_t i = 0; i < settings::count; i++) {
     const settings::Setting& setting = settings::all[i];
     JsonVariantConst value = findSetting(doc, setting.path);
     // Transient values are written back as null after being consumed
     if (value.isNull()) continue;
     std::visit(
-        [&value, &setting, &transient_assigned](auto* target) {
+        [&value, &setting, &assigned, i](auto* target) {
           using T = std::remove_pointer_t<decltype(target)>;
           if (!value.is<T>()) {
             Serial.printf("Configuration: Ignoring %s, invalid type\r\n",
@@ -132,9 +134,14 @@ static bool fromJson(const JsonDocument& doc) {
             return;
           }
           *target = result;
-          if (setting.hasFlag(settings::TRANSIENT)) transient_assigned = true;
+          assigned[i] = setting.hasFlag(settings::TRANSIENT);
         },
         setting.value);
+  }
+  for (size_t i = 0; i < settings::count; i++) {
+    if (!assigned[i]) continue;
+    transient_assigned = true;
+    if (settings::all[i].consume) settings::all[i].consume();
   }
   return transient_assigned;
 }
@@ -224,17 +231,10 @@ bool Configuration::load() {
                   err.c_str());
     return false;
   }
-  // A transient value in the internal flash was stored by an older
-  // firmware, consume it and overwrite it
-  if (fromJson(doc)) {
-    if (loaded_handler) loaded_handler();
-    save();
-  }
+  // Transient values in the internal flash were stored by older firmware,
+  // they are consumed and overwritten
+  if (fromJson(doc)) save();
   return true;
-}
-
-void Configuration::onLoaded(std::function<void()> handler) {
-  loaded_handler = std::move(handler);
 }
 
 bool Configuration::importFromSd() {
@@ -266,7 +266,6 @@ bool Configuration::importFromSd() {
   // replaced by its hash in the internal flash and in the file. The file is
   // rewritten even if nothing changed, so the value isn't applied again.
   if (fromJson(doc)) {
-    if (loaded_handler) loaded_handler();
     Serial.println("Configuration: Imported the configuration file");
     save();
     return true;

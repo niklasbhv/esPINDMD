@@ -583,17 +583,19 @@ int Web::handleGetSettings(JsonDocument& response) {
     entry["max"] = setting.max;
     entry["reboot"] = setting.hasFlag(storage::settings::REBOOT);
     bool secret = setting.hasFlag(storage::settings::SECRET);
-    // The only transient setting is the password, which is set as long as
-    // its hash is
-    bool transient = setting.hasFlag(storage::settings::TRANSIENT);
+    // Transient settings are set as long as their stored form is, e.g. the
+    // hash of a password
+    const std::string* stored = setting.hasFlag(storage::settings::TRANSIENT)
+                                    ? setting.stored
+                                    : nullptr;
     entry["secret"] = secret;
     std::visit(
-        [&entry, secret, transient](auto* value) {
+        [&entry, secret, stored](auto* value) {
           using T = std::remove_pointer_t<decltype(value)>;
           if constexpr (std::is_same_v<T, std::string>) {
             entry["type"] = "text";
-            if (transient) {
-              entry["set"] = !Auth::defaultPassword();
+            if (stored) {
+              entry["set"] = !stored->empty();
             } else if (secret) {
               entry["set"] = !value->empty();
             } else {
@@ -631,8 +633,7 @@ bool Web::apply(Setting& setting, JsonVariantConst value, std::string& error) {
             error = "Invalid length, allowed is " + setting.range();
             return false;
           }
-          // The only transient setting is the password
-          if (setting.hasFlag(storage::settings::TRANSIENT) &&
+          if (setting.value == storage::settings::Value(&auth::password) &&
               text == auth::DEFAULT_PASSWORD) {
             error = "Choose a password other than the default one";
             return false;

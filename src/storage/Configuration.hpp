@@ -48,10 +48,6 @@ class Configuration {
   static bool importFromSd();
   // Saves the configuration to the internal flash and the SD card
   static bool save();
-  // Invoked after loading or importing assigned a transient setting, before
-  // the configuration is written anywhere, e.g. to replace a password with
-  // its hash. The configuration is saved afterwards.
-  static void onLoaded(std::function<void()> handler);
   // Disallow creating an instance of this object
   Configuration() = delete;
 };

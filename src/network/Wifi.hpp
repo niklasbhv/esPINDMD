@@ -25,7 +25,24 @@ namespace network::wifi {
 
 // Network to connect to, empty to use the network set up in the portal
 inline std::string ssid = "";
+// Password as entered in the configuration file, the menu or the portal.
+// It is replaced right away by the WPA2 key derived from it and the SSID,
+// an empty password connects to an open network.
 inline std::string password = "";
+// WPA2 pre-shared key as 64 hex characters, PBKDF2-HMAC-SHA1 of the
+// password salted with the SSID. It is all the network needs, but does
+// not reveal the password itself, which may be used elsewhere as well.
+inline std::string psk = "";
+// SSID the key was derived for, the key does not work for other networks
+inline std::string psk_ssid = "";
+
+constexpr size_t PASSWORD_MIN_LENGTH = 8;
+constexpr size_t PASSWORD_MAX_LENGTH = 63;
+constexpr uint32_t PSK_ITERATIONS = 4096;
+constexpr size_t PSK_LENGTH = 32;
+
+// Replaces the entered password with the derived key, true if it changed
+bool consumePassword();
 
 // The access point opened by the setup portal if no network is configured
 // uses the hostname as name, e.g. esPINDMD-a1b2c3.
@@ -57,6 +74,8 @@ class Wifi {
   PortalCallbacks _callbacks;
   bool _portal_active = false;
   bool _credentials_saved = false;
+
+  void scrubDriverStorage();
   std::string _hostname;
   std::string _ap_password;
 

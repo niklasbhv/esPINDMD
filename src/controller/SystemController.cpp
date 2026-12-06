@@ -22,10 +22,6 @@
  * Function used to initialize the SystemController
  */
 void SystemController::begin() {
-  // A password set in the configuration is replaced by its hash before the
-  // configuration is written anywhere
-  storage::configuration::Configuration::onLoaded(
-      []() { network::auth::Auth::applyPassword(); });
   // The configuration is loaded from the internal flash first, as it
   // contains the pins of the SD card and the matrix
   storage::configuration::Configuration::load();
@@ -64,10 +60,18 @@ void SystemController::begin() {
   network::wifi::PortalCallbacks callbacks;
   // Show how to reach the setup portal while it is open
   callbacks.on_open = [this]() { showPortalScreen(); };
-  callbacks.on_close = [](bool connected) {
-    // Keep the credentials entered in the portal
-    if (connected) storage::configuration::Configuration::save();
-    display::matrix::Matrix::clearScreen();
+  callbacks.on_close = [this](bool connected) {
+    if (!connected) {
+      display::matrix::Matrix::clearScreen();
+      return;
+    }
+    // Keep the credentials entered in the portal. The portal also left the
+    // plain password in the storage of the Wi-Fi driver, which is replaced
+    // by the derived key on boot, so the device reboots right away.
+    storage::configuration::Configuration::save();
+    display::matrix::Matrix::printLines({"Wi-Fi connected", "Rebooting..."});
+    Serial.println("SystemController: Rebooting to secure the Wi-Fi password");
+    requestRestart();
   };
   _wifi = std::make_unique<network::wifi::Wifi>(std::move(callbacks));
   _wifi->begin();
@@ -342,9 +346,12 @@ void SystemController::onSettingChanged(
   if (text && *text == &application::clock::ntp_timezone) {
     application::clock::Clock::applyTimezone();
   }
+  // Passwords are replaced by their stored form right away
+  if (setting.hasFlag(storage::settings::TRANSIENT) && setting.consume) {
+    setting.consume();
+  }
   // Changed credentials end all sessions of the web interface
   if (text && *text == &network::auth::password) {
-    network::auth::Auth::applyPassword();
     network::auth::Auth::sync();
   }
   if (text && *text == &network::auth::username) {

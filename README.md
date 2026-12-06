@@ -106,6 +106,18 @@ The page is embedded into the firmware. It is located in `web/index.html` and gz
 
 The configuration is stored in the internal flash of the esPINDMD, so it is available without a SD card. A `config.json` on the SD card is imported on every boot and overrides the stored configuration, which allows editing it on a computer. Saving the configuration also updates the `config.json`. Examples for all supported platforms can be found in the [configurations](configurations) directory.
 
+### Passwords
+
+Passwords are never written back to the `config.json`. A password set in the file, the menu or the web interface is processed on boot or right away, and the file then shows `null` instead. In the file, `null` or a missing value keeps the current password and `""` removes it.
+
+| Setting | Stored as |
+|---|---|
+| `network/web/password` | Salted PBKDF2-HMAC-SHA256 hash, see [Login](#login) |
+| `network/wifi/password` | WPA2 key derived from the password and the SSID (PBKDF2-HMAC-SHA1 as defined by WPA2). It is all the network needs, but does not reveal the password itself. `""` connects to an open network. |
+| `network/mqtt/credentials/password` | The password itself, as the broker needs it. It is only kept in the internal flash, never on the SD card. |
+
+The SSID (`network/wifi/ssid`) stays readable, as it is the salt of the Wi-Fi key. As the key only works for this SSID, changing the SSID requires setting the password again, the log reminds of it. A password entered in the Wi-Fi setup portal is processed the same way, the esPINDMD reboots once after the setup to remove it from the storage of the Wi-Fi driver as well. Networks only allowing WPA3 need the password itself and are not supported, networks offering WPA2 and WPA3 are joined using WPA2.
+
 The configuration can also be changed using the menu on the serial console (115200 baud), e.g. using `pio device monitor`. Press Enter to open the menu, its structure follows the structure of the configuration file:
 
 ```

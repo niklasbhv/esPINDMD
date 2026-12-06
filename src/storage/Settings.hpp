@@ -59,6 +59,13 @@ struct Setting {
   int32_t max;
   uint8_t flags;
   const char* description;
+  // Transient settings only: where the consumed value is kept, e.g. the
+  // hash of a password. The setting counts as set while it is not empty.
+  const std::string* stored = nullptr;
+  // Transient settings only: replaces the assigned value with its stored
+  // form, true if that changed. Invoked after loading the configuration
+  // and after changing the setting.
+  bool (*consume)() = nullptr;
 
   // Name of the setting, the last segment of the path
   const char* name() const;

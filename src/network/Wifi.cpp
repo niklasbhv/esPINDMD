@@ -17,8 +17,102 @@
 #include "Wifi.hpp"
 
 #include <esp_mac.h>
+#include <esp_wifi.h>
+#include <psa/crypto.h>
+
+#include <algorithm>
+#include <cstring>
+
+#include "storage/Configuration.hpp"
 
 namespace network::wifi {
+
+namespace {
+
+void wipe(std::string& text) {
+  std::fill(text.begin(), text.end(), '\0');
+  text.clear();
+}
+
+bool isPsk(const std::string& text) {
+  return text.length() == PSK_LENGTH * 2 &&
+         std::all_of(text.begin(), text.end(), [](char c) {
+           return isxdigit(static_cast<unsigned char>(c));
+         });
+}
+
+/**
+ * Function used to derive the WPA2 pre-shared key, as specified by IEEE
+ * 802.11i: PBKDF2-HMAC-SHA1(password, SSID, 4096 iterations, 32 bytes)
+ */
+bool derivePsk(const std::string& pass, const std::string& network,
+               std::string& key) {
+  if (psa_crypto_init() != PSA_SUCCESS) return false;
+  uint8_t derived[PSK_LENGTH];
+  psa_key_derivation_operation_t operation = PSA_KEY_DERIVATION_OPERATION_INIT;
+  bool ok =
+      psa_key_derivation_setup(
+          &operation, PSA_ALG_PBKDF2_HMAC(PSA_ALG_SHA_1)) == PSA_SUCCESS &&
+      psa_key_derivation_input_integer(&operation,
+                                       PSA_KEY_DERIVATION_INPUT_COST,
+                                       PSK_ITERATIONS) == PSA_SUCCESS &&
+      psa_key_derivation_input_bytes(
+          &operation, PSA_KEY_DERIVATION_INPUT_SALT,
+          reinterpret_cast<const uint8_t*>(network.data()),
+          network.length()) == PSA_SUCCESS &&
+      psa_key_derivation_input_bytes(
+          &operation, PSA_KEY_DERIVATION_INPUT_PASSWORD,
+          reinterpret_cast<const uint8_t*>(pass.data()),
+          pass.length()) == PSA_SUCCESS &&
+      psa_key_derivation_output_bytes(&operation, derived, sizeof(derived)) ==
+          PSA_SUCCESS;
+  psa_key_derivation_abort(&operation);
+  if (ok) {
+    static const char digits[] = "0123456789abcdef";
+    key.clear();
+    for (uint8_t byte : derived) {
+      key += digits[byte >> 4];
+      key += digits[byte & 0x0f];
+    }
+  }
+  memset(derived, 0, sizeof(derived));
+  return ok;
+}
+
+}  // namespace
+
+bool consumePassword() {
+  if (password.empty()) {
+    if (psk.empty()) return false;
+    psk.clear();
+    psk_ssid.clear();
+    Serial.println(
+        "Wi-Fi: Removed the password, connecting to an open network");
+    return true;
+  }
+  if (ssid.empty()) {
+    wipe(password);
+    Serial.println(
+        "Wi-Fi: Set network/wifi/ssid first, the password is derived using "
+        "it");
+    return false;
+  }
+  std::string key;
+  bool ok = derivePsk(password, ssid, key);
+  wipe(password);
+  if (!ok) {
+    Serial.println(
+        "Wi-Fi: Failed to derive the key, the password is unchanged");
+    return false;
+  }
+  bool changed = key != psk || psk_ssid != ssid;
+  psk = key;
+  psk_ssid = ssid;
+  wipe(key);
+  Serial.printf("Wi-Fi: Stored the key derived from the password for %s\r\n",
+                ssid.c_str());
+  return changed;
+}
 
 Wifi::Wifi(PortalCallbacks callbacks) : _callbacks(std::move(callbacks)) {}
 
@@ -42,6 +136,7 @@ void Wifi::begin() {
   // set the Wi-Fi mode
   WiFi.mode(WIFI_STA);
   Serial.printf("Wi-Fi: Hostname %s\r\n", _hostname.c_str());
+  scrubDriverStorage();
 
   // Generated after starting the Wi-Fi, as the random number generator
   // only produces true random numbers while the radio is running
@@ -70,13 +165,24 @@ void Wifi::begin() {
   _wm.setSaveConfigCallback([this]() {
     ssid = _wm.getWiFiSSID().c_str();
     password = _wm.getWiFiPass().c_str();
+    consumePassword();
     _credentials_saved = true;
   });
 
-  // Configured credentials take precedence over the ones of the portal
+  // Configured credentials take precedence over the ones of the portal.
+  // The derived key is used instead of the password, which the driver
+  // accepts as 64 hex characters.
   if (!ssid.empty()) {
+    std::string key = psk;
+    if (!psk.empty() && psk_ssid != ssid) {
+      Serial.printf(
+          "Wi-Fi: The password was set for %s, set network/wifi/password "
+          "again for %s\r\n",
+          psk_ssid.c_str(), ssid.c_str());
+      key.clear();
+    }
     Serial.printf("Wi-Fi: Connecting to %s\r\n", ssid.c_str());
-    _wm.preloadWiFi(ssid.c_str(), password.c_str());
+    _wm.preloadWiFi(ssid.c_str(), key.c_str());
   }
   if (_wm.autoConnect(_hostname.c_str(), _ap_password.c_str())) {
     Serial.printf("Wi-Fi: Connected to %s\r\n", WiFi.SSID().c_str());
@@ -108,8 +214,49 @@ void Wifi::loop() {
  */
 void Wifi::reset() {
   ssid.clear();
-  password.clear();
+  wipe(password);
+  psk.clear();
+  psk_ssid.clear();
   _wm.resetSettings();
+}
+
+/**
+ * Function used to remove a plain password from the storage of the Wi-Fi
+ * driver, where the setup portal and older firmware leave it. It is
+ * replaced by the derived key. Credentials only stored there are taken
+ * over into the configuration first.
+ */
+void Wifi::scrubDriverStorage() {
+  wifi_config_t config = {};
+  if (esp_wifi_get_config(WIFI_IF_STA, &config) != ESP_OK) return;
+  char* stored_password = reinterpret_cast<char*>(config.sta.password);
+  std::string stored(stored_password,
+                     strnlen(stored_password, sizeof(config.sta.password)));
+  if (stored.empty() || isPsk(stored)) return;
+  std::string stored_ssid(reinterpret_cast<char*>(config.sta.ssid),
+                          strnlen(reinterpret_cast<char*>(config.sta.ssid),
+                                  sizeof(config.sta.ssid)));
+
+  if (ssid.empty() && !stored_ssid.empty()) {
+    ssid = stored_ssid;
+    password = stored;
+    consumePassword();
+    storage::configuration::Configuration::save();
+    Serial.printf("Wi-Fi: Took over the credentials for %s\r\n", ssid.c_str());
+  }
+  std::fill(stored.begin(), stored.end(), '\0');
+
+  memset(config.sta.password, 0, sizeof(config.sta.password));
+  if (stored_ssid == psk_ssid && isPsk(psk)) {
+    memcpy(config.sta.password, psk.data(), psk.length());
+  }
+  esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+  if (esp_wifi_set_config(WIFI_IF_STA, &config) == ESP_OK) {
+    Serial.println("Wi-Fi: Removed the plain password from the driver");
+  } else {
+    Serial.println(
+        "Wi-Fi: Failed to remove the plain password from the driver");
+  }
 }
 
 bool Wifi::portalActive() const { return _portal_active; }
