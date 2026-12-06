@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "application/Clock.hpp"
 #include "application/Sleep.hpp"
 #include "bus/I2c.hpp"
@@ -44,6 +46,26 @@ constexpr uint32_t INDEX_PROGRESS_STEP = 10;
 constexpr uint32_t NOTICE_MS = 3000;
 // Interval of checking the sleep schedule
 constexpr uint32_t SLEEP_CHECK_INTERVAL_MS = 1000;
+
+// The renderer (clock, date and GIFs) and the system parts (network, menu,
+// sensors, ...) run in their own tasks on separate cores, so e.g. a TLS
+// handshake of the web interface doesn't make the GIFs stutter. A dual
+// core ESP32 is required.
+#if CONFIG_FREERTOS_UNICORE
+#error "esPINDMD needs a dual core ESP32, e.g. the ESP32 or the ESP32-S3"
+#endif
+constexpr BaseType_t RENDERER_CORE = 1;
+constexpr BaseType_t SYSTEM_CORE = 0;
+// The renderer only competes with the idle task on its core
+constexpr UBaseType_t RENDERER_PRIORITY = 2;
+// Below the Wi-Fi and network tasks on the same core
+constexpr UBaseType_t SYSTEM_PRIORITY = 1;
+constexpr uint32_t RENDERER_STACK_SIZE = 8192;
+// TLS handshakes of MQTT and the update check run on this stack
+constexpr uint32_t SYSTEM_STACK_SIZE = 12288;
+constexpr uint32_t SYSTEM_LOOP_DELAY_MS = 2;
+// GIF frames drawn later than this are counted as late
+constexpr uint32_t LATE_FRAME_TOLERANCE_MS = 5;
 // Delay before restarting, so pending responses and messages get out
 constexpr uint32_t RESTART_DELAY_MS = 1000;
 
@@ -67,6 +89,13 @@ class SystemController {
   bool _config_dirty = false;
   uint32_t _config_changed_at = 0;
   bool _restart_requested = false;
+  // Set by the system task to stop the renderer, e.g. before a deep sleep
+  std::atomic<bool> _render_paused{false};
+  // Statistics of the renderer, frames taking longer than their duration
+  // to decode and draw are late, which shows as stutter
+  std::atomic<uint32_t> _rendered_frames{0};
+  std::atomic<uint32_t> _late_frames{0};
+  std::atomic<uint32_t> _max_late_ms{0};
   uint32_t _restart_requested_at = 0;
   application::sleep::Schedule _sleep;
   uint32_t _sleep_checked_at = 0;
@@ -95,6 +124,8 @@ class SystemController {
 
  public:
   void begin();
+  // Starts the renderer and the system task, after begin()
+  void start();
   void applicationLoop();
   void systemLoop();
 };

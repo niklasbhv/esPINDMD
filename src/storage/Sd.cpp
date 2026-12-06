@@ -95,6 +95,7 @@ bool Sd::restoreWorkingPins() {
 }
 
 bool Sd::openFile(const char* filename, FsFile& file) {
+  Lock lock;
   return file.open(filename, O_READ);
 }
 
@@ -102,14 +103,41 @@ bool Sd::openFile(const char* filename, FsFile& file) {
  * Opens a file for writing, the file is created or truncated
  */
 bool Sd::openFileForWrite(const char* filename, FsFile& file) {
+  Lock lock;
   return file.open(filename, O_WRONLY | O_CREAT | O_TRUNC);
 }
 
-bool Sd::closeFile(FsFile& file) { return file.close(); }
+bool Sd::closeFile(FsFile& file) {
+  Lock lock;
+  return file.close();
+}
 
-bool Sd::exists(const char* filename) { return sd.exists(filename); }
+bool Sd::exists(const char* filename) {
+  Lock lock;
+  return sd.exists(filename);
+}
+
+// Nesting of the locks, only changed while holding the mutex
+static uint8_t lock_depth = 0;
+
+Sd::Lock::Lock() {
+  mutex().lock();
+  lock_depth++;
+}
+
+Sd::Lock::~Lock() {
+  // Ends a multi sector read or write, which releases the SPI bus
+  if (--lock_depth == 0 && mounted) sd.card()->syncDevice();
+  mutex().unlock();
+}
+
+controller::RecursiveMutex& Sd::mutex() {
+  static controller::RecursiveMutex sd_mutex;
+  return sd_mutex;
+}
 
 bool Sd::createDirectory(const char* path) {
+  Lock lock;
   if (sd.exists(path)) return true;
   if (!sd.mkdir(path, true)) {
     Serial.printf("SD: Failed to create %s\r\n", path);
@@ -120,6 +148,7 @@ bool Sd::createDirectory(const char* path) {
 }
 
 bool Sd::readFile(const char* filename, std::string& content, size_t max_size) {
+  Lock lock;
   FsFile file;
   if (!file.open(filename, O_READ)) return false;
   uint64_t size = file.fileSize();
@@ -134,6 +163,7 @@ bool Sd::readFile(const char* filename, std::string& content, size_t max_size) {
 }
 
 bool Sd::writeFile(const char* filename, const std::string& content) {
+  Lock lock;
   std::string temporary = std::string(filename) + ".tmp";
   FsFile file;
   if (!file.open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC)) {
@@ -149,6 +179,7 @@ bool Sd::writeFile(const char* filename, const std::string& content) {
 }
 
 bool Sd::wipeFile(const char* filename) {
+  Lock lock;
   FsFile file;
   if (!file.open(filename, O_RDWR)) return false;
   uint64_t remaining = file.fileSize();
@@ -165,6 +196,7 @@ bool Sd::wipeFile(const char* filename) {
 }
 
 bool Sd::writeFileIfMissing(const char* filename, const char* content) {
+  Lock lock;
   if (sd.exists(filename)) return true;
   FsFile file;
   if (!file.open(filename, O_WRONLY | O_CREAT | O_EXCL)) return false;
@@ -178,6 +210,7 @@ bool Sd::writeFileIfMissing(const char* filename, const char* content) {
  * support renaming onto an existing file so the target is removed first
  */
 bool Sd::replaceFile(const char* source, const char* target) {
+  Lock lock;
   if (sd.exists(target) && !sd.remove(target)) return false;
   return sd.rename(source, target);
 }

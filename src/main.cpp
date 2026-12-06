@@ -28,9 +28,11 @@ void setup() {
   // initialize the SystemController
   system_controller.begin();
   Serial.println("Setup: Initialized the system controller!");
+  // The renderer and the system parts run in their own tasks from now on
+  system_controller.start();
 }
 
 void loop() {
-  system_controller.applicationLoop();
-  system_controller.systemLoop();
+  // Not used, the work is done by the tasks started in setup()
+  vTaskDelete(nullptr);
 }

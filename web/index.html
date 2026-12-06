@@ -395,6 +395,8 @@ function render(s) {
   fill("s-device", [
     ["Uptime", duration(s.device.uptime)],
     ["Free heap", Math.round(s.device.free_heap / 1024) + " KiB"],
+    s.device.render && ["Late GIF frames", `${s.device.render.late} of ${s.device.render.frames}` +
+      (s.device.render.late ? ` (max ${s.device.render.max_late_ms} ms)` : ""), s.device.render.late ? "warn" : "ok"],
     ["MAC", s.device.mac],
     ["User", s.web.username],
   ]);

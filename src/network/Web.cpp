@@ -271,6 +271,9 @@ bool Web::start() {
   config.httpd.max_resp_headers = 10;
   config.httpd.lru_purge_enable = true;
   config.httpd.uri_match_fn = httpd_uri_match_wildcard;
+  // TLS handshakes and checking passwords take a while, they run next to
+  // the system task instead of interrupting the renderer
+  config.httpd.core_id = SERVER_CORE;
   esp_err_t err = httpd_ssl_start(&_https, &config);
   if (err != ESP_OK) {
     Serial.printf("Web: Failed to start the HTTPS server: %s\r\n",
@@ -296,6 +299,7 @@ bool Web::start() {
   http.max_uri_handlers = 1;
   http.lru_purge_enable = true;
   http.uri_match_fn = httpd_uri_match_wildcard;
+  http.core_id = SERVER_CORE;
   err = httpd_start(&_http, &http);
   if (err == ESP_OK) {
     httpd_uri_t redirect = {};

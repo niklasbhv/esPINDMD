@@ -546,6 +546,10 @@ void SystemController::printDeviceInfo() {
   } else {
     Serial.printf("Login:     %s\r\n", network::auth::username.c_str());
   }
+  Serial.printf("GIFs:      %lu frames, %lu late (max %lu ms late)\r\n",
+                static_cast<unsigned long>(_rendered_frames.load()),
+                static_cast<unsigned long>(_late_frames.load()),
+                static_cast<unsigned long>(_max_late_ms.load()));
 }
 
 /**
@@ -559,6 +563,10 @@ void SystemController::fillState(JsonObject state) {
   device["mac"] = WiFi.macAddress();
   device["uptime"] = millis() / 1000;
   device["free_heap"] = ESP.getFreeHeap();
+  JsonObject render = device["render"].to<JsonObject>();
+  render["frames"] = _rendered_frames.load();
+  render["late"] = _late_frames.load();
+  render["max_late_ms"] = _max_late_ms.load();
 
   JsonObject wifi = state["wifi"].to<JsonObject>();
   wifi["connected"] = WiFi.status() == WL_CONNECTED;
@@ -701,13 +709,18 @@ void SystemController::enterDeepSleep() {
       "Sleep: Entering deep sleep until %s, the device is unreachable until "
       "then. Power cycle it to wake it up early.\r\n",
       application::sleep::end.c_str());
-  // Shown for a moment, so the dark matrix isn't mistaken for a failure
+  // Shown for a moment, so the dark matrix isn't mistaken for a failure.
+  // The renderer stops first, so it doesn't draw over the notice.
+  _render_paused = true;
+  // Saved before locking the matrix, the renderer locks the SD card first
+  // and the matrix second, the other order could deadlock
+  if (_config_dirty) storage::configuration::Configuration::save();
+  if (_mqtt) _mqtt->goOffline();
+  display::matrix::Matrix::Lock matrix_lock;
   display::matrix::Matrix::setPower(true);
   display::matrix::Matrix::printLines(
       {"Deep sleep", String("until ") + application::sleep::end.c_str()});
   delay(NOTICE_MS);
-  if (_config_dirty) storage::configuration::Configuration::save();
-  if (_mqtt) _mqtt->goOffline();
   int8_t held_pin = display::matrix::Matrix::prepareDeepSleep();
   controller::deep_sleep::DeepSleep::enter(until, now, held_pin);
 }
@@ -731,60 +744,80 @@ void SystemController::requestRestart() {
 }
 
 /**
- * Function used for loading and displaying the given GIF file
+ * Function used for loading and displaying the given GIF file, runs in the
+ * renderer. The SD card and the matrix are only locked while a frame is
+ * decoded and drawn, not while it is shown.
  */
 bool SystemController::displayGif(const String& filename) {
-  if (!_gif.open(filename.c_str(), storage::sd::Sd::openGifFile,
-                 storage::sd::Sd::closeGifFile, storage::sd::Sd::readGifFile,
-                 storage::sd::Sd::seekGifFile,
-                 display::matrix::Matrix::drawGif)) {
-    Serial.println("SystemController: Failed to read GIF!");
-    return false;
-  } else {
-    display::matrix::Matrix::clearScreen();
-    // Keep the system parts running between frames and stop playback
-    // as soon as the matrix gets turned off or an update is requested
-    while (keepRendering() && _gif.playFrame(true, NULL)) {
-      systemLoop();
+  {
+    storage::sd::Sd::Lock sd_lock;
+    if (!_gif.open(filename.c_str(), storage::sd::Sd::openGifFile,
+                   storage::sd::Sd::closeGifFile, storage::sd::Sd::readGifFile,
+                   storage::sd::Sd::seekGifFile,
+                   display::matrix::Matrix::drawGif)) {
+      Serial.println("SystemController: Failed to read GIF!");
+      return false;
     }
-    _gif.close();
   }
+  display::matrix::Matrix::clearScreen();
+  // Stops as soon as the matrix gets turned off or an update is requested
+  while (keepRendering()) {
+    uint32_t started = millis();
+    int frame_ms = 0;
+    int result;
+    {
+      storage::sd::Sd::Lock sd_lock;
+      display::matrix::Matrix::Lock matrix_lock;
+      // Checked again with the matrix locked, the system task may have
+      // drawn a screen in the meantime that has to stay, e.g. the update
+      result = keepRendering() ? _gif.playFrame(false, &frame_ms) : -1;
+    }
+    if (result < 0) break;
+    _rendered_frames++;
+    // Shows the frame for the rest of its duration, a frame that took
+    // longer to decode and draw is shown late, which is visible stutter
+    uint32_t elapsed = millis() - started;
+    if (frame_ms > 0 &&
+        elapsed > static_cast<uint32_t>(frame_ms) + LATE_FRAME_TOLERANCE_MS) {
+      uint32_t late = elapsed - frame_ms;
+      _late_frames++;
+      if (late > _max_late_ms) _max_late_ms = late;
+    }
+    // Always yields, so other tasks on this core get to run
+    delay(elapsed < static_cast<uint32_t>(frame_ms) ? frame_ms - elapsed : 1);
+    if (result == 0) break;
+  }
+  storage::sd::Sd::Lock sd_lock;
+  _gif.close();
   return true;
 }
 
 /**
- * Function used to wait while keeping the system parts running,
- * returns early if the rendering should stop
+ * Function used to show the current screen for the given time, returns
+ * early if the rendering should stop
  */
 void SystemController::wait(uint32_t ms) {
   uint32_t start = millis();
-  while (millis() - start < ms && keepRendering()) {
-    systemLoop();
-    delay(10);
-  }
+  while (millis() - start < ms && keepRendering()) delay(10);
 }
 
 /**
  * Function used to check if the applications should keep rendering,
- * they stop if the matrix is turned off, an update is requested or the
- * Wi-Fi setup portal is open
+ * they stop if the matrix is turned off, an update is requested, the
+ * Wi-Fi setup portal is open or the system task paused them
  */
 bool SystemController::keepRendering() {
   // The setup screen of the Wi-Fi portal stays visible while it is open
   return display::matrix::Matrix::isOn() && !_ota.installRequested() &&
-         !_wifi->portalActive();
+         !_wifi->portalActive() && !_render_paused;
 }
 
 /**
- * Function used for running the application parts of the device
+ * Function used for running the applications, the clock, the date and the
+ * GIFs. Runs in the renderer task on its own core, so the system parts
+ * running on the other core don't make it stutter.
  */
 void SystemController::applicationLoop() {
-  // Installed here instead of the system loop, as that one also runs
-  // nested inside the applications
-  if (_ota.installRequested()) {
-    runUpdate();
-    return;
-  }
   if (!keepRendering()) {
     // Avoid spinning while nothing is rendered, e.g. with the matrix off
     delay(10);
@@ -793,29 +826,69 @@ void SystemController::applicationLoop() {
 
   // Until the time is synced, e.g. without network, no date is shown
   bool synced = _clock->synced();
-  display::matrix::Matrix::printClock(synced ? _clock->format("%H:%M")
-                                             : String("--:--"));
-  wait(SHOW_APPLICATION_MS);
-  if (!keepRendering()) return;
-  if (synced) {
-    display::matrix::Matrix::printDate(_clock->format("%d.%b.%Y"));
-    wait(SHOW_APPLICATION_MS);
+  String time = synced ? _clock->format("%H:%M") : String("--:--");
+  {
+    // Checked again with the matrix locked, see displayGif
+    display::matrix::Matrix::Lock matrix_lock;
+    if (!keepRendering()) return;
+    display::matrix::Matrix::printClock(time);
   }
+  wait(SHOW_APPLICATION_MS);
+  if (synced) {
+    String date = _clock->format("%d.%b.%Y");
+    display::matrix::Matrix::Lock matrix_lock;
+    if (!keepRendering()) return;
+    display::matrix::Matrix::printDate(date);
+  }
+  if (synced) wait(SHOW_APPLICATION_MS);
   // GIFs are only available with a SD card
   if (!keepRendering() || !_sd->available() || _sd->gifCount() == 0) return;
   String filename;
-  if (!_sd->next(filename)) {
+  bool found;
+  {
+    // Reads the GIF index on the card
+    storage::sd::Sd::Lock sd_lock;
+    found = _sd->next(filename);
     // Only happens in order, start over with the first GIF
-    _sd->resetIterator();
-  } else {
-    displayGif(filename);
+    if (!found) _sd->resetIterator();
   }
+  if (found) displayGif(filename);
+}
+
+/**
+ * Function used to start the renderer and the system task, each on its
+ * own core. The renderer gets the application core, the system task runs
+ * next to the Wi-Fi on the protocol core.
+ */
+void SystemController::start() {
+  {
+    // Booting left the SPI bus of the SD card reserved for this task, which
+    // ends now. Releasing the lock hands the bus back.
+    storage::sd::Sd::Lock sd_lock;
+  }
+  xTaskCreatePinnedToCore(
+      [](void* controller) {
+        for (;;) static_cast<SystemController*>(controller)->applicationLoop();
+      },
+      "renderer", RENDERER_STACK_SIZE, this, RENDERER_PRIORITY, nullptr,
+      RENDERER_CORE);
+  xTaskCreatePinnedToCore(
+      [](void* controller) {
+        for (;;) {
+          static_cast<SystemController*>(controller)->systemLoop();
+          // The task watchdog checks that the idle task of this core runs
+          delay(SYSTEM_LOOP_DELAY_MS);
+        }
+      },
+      "system", SYSTEM_STACK_SIZE, this, SYSTEM_PRIORITY, nullptr, SYSTEM_CORE);
 }
 
 /**
  * Function used for running the system parts of the device
  */
 void SystemController::systemLoop() {
+  // The renderer stops for the installation, which restarts on success
+  if (_ota.installRequested()) runUpdate();
   if (millis() - _sleep_checked_at >= SLEEP_CHECK_INTERVAL_MS) {
     _sleep_checked_at = millis();
     updateSleep();

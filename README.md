@@ -12,7 +12,7 @@ esPINDMD is a clock and GIF player combination for playing Pinball animations.
 
 esPINDMD supports the following features:
 
-- Support for ESP32 and ESP32-S3 based boards
+- Support for dual core ESP32 and ESP32-S3 based boards
 - Easy to assemble and setup
 - Random or sequential GIF playback
 - Wi-Fi support including support for a fully local setup
@@ -197,6 +197,8 @@ The esPINDMD is designed around but not limited to the Adafruit Metro lineup as 
 
 - Sparkfun IoT RedBoard ESP32 (8MB or 16MB flash)
 - Adafruit Metro ESP32-S3
+
+A dual core ESP32 with at least 8MB of flash is required, such as the ESP32 or the ESP32-S3. Single core variants like the ESP32-S2 or the ESP32-C3 are not supported. The esPINDMD splits its work between both cores: one core only renders the clock, the date and the GIFs (reading them from the SD card, decoding and drawing them), the other one runs everything else next to the Wi-Fi, e.g. the web interface, MQTT, the menu, the sensors and the updates. This way, accessing the web interface or reconnecting to MQTT doesn't make the GIFs stutter. The info screen (`i`) of the menu and the web interface show how many GIF frames were drawn late, which shows up as stutter. Saving the configuration still pauses the GIFs for a moment, as it writes to the SD card and the internal flash.
 
 The following pinouts are designed to be used with these boards as well as the Adafruit RGB Matrix Shield. Every other board will have the default column for its pin definitions.
 

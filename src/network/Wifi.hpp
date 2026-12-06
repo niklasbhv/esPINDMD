@@ -18,6 +18,7 @@
 
 #include <WiFiManager.h>
 
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -67,7 +68,8 @@ class Wifi {
  private:
   WiFiManager _wm;
   PortalCallbacks _callbacks;
-  bool _portal_active = false;
+  // Read by the renderer, which keeps the setup screen while it is open
+  std::atomic<bool> _portal_active{false};
   bool _credentials_saved = false;
   uint8_t _last_disconnect_reason = 0;
   std::string _hostname;

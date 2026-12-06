@@ -28,6 +28,8 @@
 #include <memory>
 #include <string>
 
+#include "controller/RecursiveMutex.hpp"
+
 namespace storage::sd {
 
 // Defaults to the SPI pins of the board
@@ -157,6 +159,22 @@ class Sd {
   bool restoreWorkingPins();
   bool indexGifs(const IndexProgress& progress);
   uint32_t gifCount() const;
+  // The card is read by the renderer and written by the system task, e.g.
+  // when saving the configuration. SdFat is not thread safe, sequences of
+  // operations lock the card, the helpers below lock it themselves.
+  //
+  // With a dedicated SPI bus, SdFat keeps the bus transaction open between
+  // operations, which holds the mutex of the SPI bus. A mutex has to be
+  // released by the task that took it, so the outermost lock ends the
+  // transaction when it is released.
+  class Lock {
+   public:
+    Lock();
+    ~Lock();
+    Lock(const Lock&) = delete;
+    Lock& operator=(const Lock&) = delete;
+  };
+  static controller::RecursiveMutex& mutex();
   static bool available();
   static bool openFile(const char* filename, FsFile& file);
   static bool openFileForWrite(const char* filename, FsFile& file);

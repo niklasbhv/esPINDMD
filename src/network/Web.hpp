@@ -43,6 +43,8 @@ constexpr uint16_t MAX_HTTP_CONNECTIONS = 2;
 // The TLS handshake and checking the password hash run on this stack
 constexpr size_t HTTPS_STACK_SIZE = 12288;
 constexpr size_t HTTP_STACK_SIZE = 4096;
+// The core of the system task, the other core is reserved for rendering
+constexpr BaseType_t SERVER_CORE = 0;
 constexpr size_t MAX_BODY_LENGTH = 4096;
 // Requests are handled by the main loop, which is blocked while installing
 // an update. Requests are answered with 503 if it does not respond in time.

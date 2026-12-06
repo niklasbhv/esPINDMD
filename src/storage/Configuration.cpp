@@ -203,6 +203,8 @@ static bool saveToNvs(const std::string& json) {
 }
 
 static bool saveToSd(const JsonDocument& doc) {
+  // Writing the file is a sequence of operations on the card
+  storage::sd::Sd::Lock lock;
   FsFile config_file;
   if (!storage::sd::Sd::openFileForWrite(CONFIG_TMP_FILE_PATH, config_file)) {
     Serial.println("Configuration: Failed to open configuration file");
@@ -248,6 +250,7 @@ bool Configuration::load() {
 
 bool Configuration::importFromSd() {
   if (!storage::sd::Sd::available()) return false;
+  storage::sd::Sd::Lock lock;
 
   // If saving was interrupted between removing the old and renaming the
   // new file, only the temporary file is left

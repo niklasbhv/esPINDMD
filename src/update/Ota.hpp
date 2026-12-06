@@ -19,6 +19,7 @@
 #include <Arduino.h>
 #include <HTTPClient.h>
 
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -82,7 +83,8 @@ class Ota {
   Release _latest;
   bool _checked = false;
   bool _attempted = false;
-  bool _install_requested = false;
+  // Read by the renderer, which stops for the installation
+  std::atomic<bool> _install_requested{false};
   bool _installing = false;
   int8_t _progress = -1;
   uint32_t _last_check = 0;

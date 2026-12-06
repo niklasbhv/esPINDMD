@@ -19,10 +19,12 @@
 #include <AnimatedGIF.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 
+#include <atomic>
 #include <memory>
 
 #include "Fonts/FreeMonoBold18pt7b.h"
 #include "Fonts/FreeMonoBold9pt7b.h"
+#include "controller/RecursiveMutex.hpp"
 
 namespace display::matrix {
 
@@ -41,7 +43,8 @@ inline uint8_t brightness = 90;  // 0-255
 inline uint8_t dimming_min = 10;
 // Dim the matrix based on the light sensor, if one is connected
 inline bool dimming_enable = true;
-inline bool power = true;
+// Read by the renderer and changed by the system task
+inline std::atomic<bool> power{true};
 
 inline int8_t pins_r1 = 36;
 inline int8_t pins_g1 = 37;
@@ -73,6 +76,15 @@ class Matrix {
   static void printCentered(const String& text, const GFXfont* font);
 
  public:
+  // The matrix is drawn by the renderer and changed by the system task,
+  // e.g. turned off. All public functions lock it, the renderer also locks
+  // it while drawing a frame of a GIF using drawGif.
+  class Lock : public controller::ScopedLock {
+   public:
+    Lock() : controller::ScopedLock(mutex()) {}
+  };
+  static controller::RecursiveMutex& mutex();
+
   static void begin();
   static void clearScreen();
   static void setBrightness(uint8_t value);

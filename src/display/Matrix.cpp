@@ -22,6 +22,7 @@
 namespace display::matrix {
 
 void Matrix::begin() {
+  Lock lock;
   Serial.println("Matrix: Initializing the matrix component...");
 
   panel_width = panel_res_x * panel_count_x;
@@ -59,12 +60,21 @@ void Matrix::begin() {
   Serial.println("Matrix: Initialized the matrix component!");
 }
 
-void Matrix::clearScreen() { dma_display->clearScreen(); }
+void Matrix::clearScreen() {
+  Lock lock;
+  dma_display->clearScreen();
+}
+
+controller::RecursiveMutex &Matrix::mutex() {
+  static controller::RecursiveMutex matrix_mutex;
+  return matrix_mutex;
+}
 
 /**
  * Sets the brightness (0-255), only applied to the panel while it is on
  */
 void Matrix::setBrightness(uint8_t value) {
+  Lock lock;
   brightness = value;
   if (power) dma_display->setBrightness8(outputBrightness());
 }
@@ -74,6 +84,7 @@ void Matrix::setBrightness(uint8_t value) {
  * without dimming
  */
 void Matrix::setAmbientLevel(uint8_t level) {
+  Lock lock;
   uint8_t before = outputBrightness();
   _ambient_level = level;
   // Changing the brightness rewrites the DMA buffers, so skip it if possible
@@ -96,6 +107,7 @@ uint8_t Matrix::outputBrightness() {
  * Turns the panel on or off, the brightness is kept for turning it back on
  */
 void Matrix::setPower(bool on) {
+  Lock lock;
   power = on;
   if (power) {
     dma_display->setBrightness8(outputBrightness());
@@ -108,6 +120,7 @@ void Matrix::setPower(bool on) {
 bool Matrix::isOn() { return power; }
 
 int8_t Matrix::prepareDeepSleep() {
+  Lock lock;
   if (dma_display) {
     dma_display->clearScreen();
     dma_display->setBrightness8(0);
@@ -137,6 +150,7 @@ void Matrix::setCenteredCursorPosition(const String &text) {
  * Shows the logo centered on the matrix, cut off on smaller matrices
  */
 void Matrix::printLogo() {
+  Lock lock;
   int16_t x = (static_cast<int16_t>(panel_width) - logo::WIDTH) / 2;
   int16_t y = (static_cast<int16_t>(panel_height) - logo::HEIGHT) / 2;
   dma_display->clearScreen();
@@ -151,6 +165,7 @@ void Matrix::printLogo() {
  * Shows the progress of a firmware update as text and progress bar
  */
 void Matrix::printUpdateProgress(uint8_t percent) {
+  Lock lock;
   uint16_t colour = textColour();
   String text = "Updating " + String(percent) + "%";
 
@@ -178,6 +193,7 @@ void Matrix::printUpdateProgress(uint8_t percent) {
  * centered horizontally and the block is centered vertically
  */
 void Matrix::printLines(std::initializer_list<String> lines) {
+  Lock lock;
   // Height of the default font
   constexpr int16_t LINE_HEIGHT = 8;
 
@@ -227,10 +243,12 @@ void Matrix::printCentered(const String &text, const GFXfont *font) {
 }
 
 void Matrix::printClock(const String &time) {
+  Lock lock;
   printCentered(time, &FreeMonoBold18pt7b);
 }
 
 void Matrix::printDate(const String &date) {
+  Lock lock;
   printCentered(date, &FreeMonoBold9pt7b);
 }
 
