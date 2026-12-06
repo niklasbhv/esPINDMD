@@ -25,6 +25,8 @@
 #include <optional>
 #include <string>
 
+#include "network/TrustStore.hpp"
+
 namespace network::mqtt {
 
 inline bool enable = false;
@@ -47,9 +49,10 @@ inline bool tls = false;
 // Certificates for TLS on the SD card, the directory is created on boot.
 // With ca.crt, the broker has to present a certificate issued by this CA,
 // e.g. for brokers using an own CA. Without it, the public CAs built into
-// the firmware are used. client.crt and client.key are optional and
-// authenticate the device to the broker. client.key is encrypted with the
-// device key on boot and replaced by client.key.enc.
+// the firmware and the own CA of the device (/certs/ca.crt) are used.
+// client.crt and client.key are optional and authenticate the device to the
+// broker. client.key is encrypted with the device key on boot and replaced by
+// client.key.enc.
 constexpr const char* CERTIFICATE_DIRECTORY = "/certs/mqtt";
 constexpr const char* CA_CERTIFICATE_PATH = "/certs/mqtt/ca.crt";
 constexpr const char* CLIENT_CERTIFICATE_PATH = "/certs/mqtt/client.crt";
@@ -181,7 +184,13 @@ class Mqtt {
   std::string _ca_pem;
   std::string _client_certificate_pem;
   std::string _client_key_pem;
-  bool _own_ca = false;
+  // Verification of the broker, /certs/mqtt/ca.crt pins the own CA of the
+  // broker, otherwise the public CAs and the own CA of the device are
+  // tried one after the other
+  bool _pinned_ca = false;
+  trust::Source _trust_sources[2] = {trust::Source::PUBLIC, trust::Source::OWN};
+  uint8_t _trust_count = 1;
+  uint8_t _trust_index = 0;
   bool _client_certificate = false;
   // TLS is enabled but the certificates are unusable, no connection is
   // made instead of falling back to an unencrypted one
@@ -221,6 +230,7 @@ class Mqtt {
 
   bool connect();
   bool setupTls();
+  void applyTrust();
   void addDevice(JsonDocument& doc);
   void publishDiscovery();
   void publishLightSensorDiscovery(const std::string& prefix);
@@ -246,7 +256,8 @@ class Mqtt {
   void goOffline();
   bool connected();
   // Whether the broker is verified using ca.crt instead of the public CAs
-  bool ownCa() const;
+  // How the broker is verified, e.g. "public CAs + own CA"
+  const char* trustDescription() const;
   bool clientCertificate() const;
   // TLS is enabled but the certificates could not be used
   bool tlsError() const;

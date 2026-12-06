@@ -46,6 +46,8 @@ void SystemController::begin() {
   if (_sd->begin()) {
     createSdStructure();
     storage::configuration::Configuration::importFromSd();
+    // The own CA is used by the update check and MQTT
+    network::trust::TrustStore::begin();
     // The imported file may contain the pins that just failed, store the
     // working ones instead so the configuration fixes itself
     if (_sd->restoreWorkingPins()) {
@@ -111,16 +113,28 @@ void SystemController::begin() {
  */
 void SystemController::createSdStructure() {
   storage::sd::Sd::createDirectory(storage::sd::GIF_ROOT_PATH);
+  if (storage::sd::Sd::createDirectory(network::trust::CERTIFICATE_DIRECTORY)) {
+    storage::sd::Sd::writeFileIfMissing(
+        network::trust::README_PATH,
+        "Certificates of the device, in PEM format.\r\n"
+        "\r\n"
+        "ca.crt  Optional. Own CA, e.g. of a self-hosted update server or\r\n"
+        "        MQTT broker. It is trusted in addition to the public CAs\r\n"
+        "        built into the firmware, by the update check and by MQTT.\r\n"
+        "mqtt/   Certificates only used by MQTT, see mqtt/README.txt.\r\n"
+        "\r\n"
+        "The files are read on boot, reboot after changing them.\r\n");
+  }
   if (storage::sd::Sd::createDirectory(network::mqtt::CERTIFICATE_DIRECTORY)) {
     storage::sd::Sd::writeFileIfMissing(
         network::mqtt::CERTIFICATE_README_PATH,
         "Certificates for MQTT over TLS (network/mqtt/tls), all in PEM "
         "format.\r\n"
         "\r\n"
-        "ca.crt      Optional. CA that issued the certificate of the "
-        "broker,\r\n"
-        "            e.g. an own CA. Without it, the public CAs built into\r\n"
-        "            the firmware are used.\r\n"
+        "ca.crt      Optional. CA that issued the certificate of the\r\n"
+        "            broker, only this CA is trusted for MQTT then. Without\r\n"
+        "            it, the public CAs built into the firmware and\r\n"
+        "            ../ca.crt are used.\r\n"
         "client.crt  Optional, together with client.key. Certificate the\r\n"
         "            device authenticates itself with at the broker.\r\n"
         "client.key  Unencrypted private key of client.crt. It is encrypted\r\n"
@@ -621,7 +635,7 @@ void SystemController::fillState(JsonObject state) {
   mqtt["connected"] = _mqtt && _mqtt->connected();
   mqtt["tls"] = network::mqtt::tls;
   if (_mqtt && network::mqtt::tls) {
-    mqtt["own_ca"] = _mqtt->ownCa();
+    mqtt["trust"] = _mqtt->trustDescription();
     mqtt["client_certificate"] = _mqtt->clientCertificate();
     mqtt["tls_error"] = _mqtt->tlsError();
   }
@@ -638,6 +652,8 @@ void SystemController::fillState(JsonObject state) {
   update["installing"] = _ota.installing() || _ota.installRequested();
   update["progress"] = _ota.progress();
   update["auto"] = update::ota::auto_install;
+  update["verify"] = update::ota::verify;
+  update["allow_http"] = update::ota::allow_http;
 }
 
 /**

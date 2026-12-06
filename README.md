@@ -64,13 +64,14 @@ The deep sleep option is not exposed to Home Assistant, so the device can't be p
 
 MQTT connects unencrypted by default. Setting `network/mqtt/tls` to `on` connects using TLS (MQTTS) instead, brokers usually expect it on port `8883` (`network/mqtt/port`). With TLS enabled, the device never falls back to an unencrypted connection. If the certificates can't be used, it doesn't connect at all and the log and the web interface show the error.
 
-The broker is always verified. On boot, the esPINDMD creates the directory `certs/mqtt` on the SD card, with a `README.txt` describing these files in PEM format:
+The broker is always verified. On boot, the esPINDMD creates the directories `certs` and `certs/mqtt` on the SD card, each with a `README.txt` describing its files, all in PEM format:
 
 | File | Purpose |
 |---|---|
-| `ca.crt` | Optional. CA that issued the certificate of the broker, e.g. an own CA of a self-hosted broker. Without it, the broker has to use a certificate of a public CA, which are built into the firmware. |
-| `client.crt` + `client.key` | Optional, only together. Certificate and unencrypted private key the device authenticates itself with at the broker (mutual TLS), instead of or in addition to the username and password. |
-| `client.key.enc` | Created by the device, see below. |
+| `certs/ca.crt` | Optional. Own CA of the device, e.g. of a self-hosted broker. It is trusted in addition to the public CAs built into the firmware and also used to verify the update server. |
+| `certs/mqtt/ca.crt` | Optional. CA that issued the certificate of the broker. If present, only this CA is trusted for MQTT. |
+| `certs/mqtt/client.crt` + `certs/mqtt/client.key` | Optional, only together. Certificate and unencrypted private key the device authenticates itself with at the broker (mutual TLS), instead of or in addition to the username and password. |
+| `certs/mqtt/client.key.enc` | Created by the device, see below. |
 
 The private key doesn't stay unencrypted on the card. On boot, the esPINDMD encrypts `client.key` using AES-256-GCM with a random key that is generated on the device and only kept in its internal flash. It saves the result as `client.key.enc`, checks that it can decrypt it, and only then overwrites `client.key` with zeros and deletes it. From then on, the card alone does not reveal the key, and the encrypted file only works on this device. Keep a copy of the key elsewhere, e.g. to set up another device.
 
@@ -183,13 +184,24 @@ To update from a local webserver instead, download the `manifest.json` and the `
 
 ```json
 "update": {
-  "url": "http://192.168.1.10/espindmd/manifest.json",
+  "url": "https://updates.home.example/espindmd/manifest.json",
   "interval": 6,
-  "auto": false
+  "auto": false,
+  "verify": true,
+  "allow_http": false
 }
 ```
 
-The `interval` sets the hours between two checks, `0` only checks on boot. A new firmware has to connect to the network (and to MQTT if enabled) within 5 minutes after the update, otherwise the previous firmware is restored. A restored firmware is not installed automatically again, a newer release or a manual installation is required.
+The `interval` sets the hours between two checks, `0` only checks on boot.
+
+### Verification of the update server
+
+The `manifest.json` contains the SHA-256 hash of each firmware, which is checked before installing it. Verifying the server is what keeps others from providing a manifest with their own firmware, so `update/verify` is `on` by default:
+
+- Unencrypted `http` URLs are refused for the manifest as well as for the firmware, unless allowed (see below). The log says so.
+- An `https` server has to present a certificate of a public CA built into the firmware, as GitHub does, or of the own CA in `certs/ca.crt` on the SD card, e.g. for a local webserver with certificates of an own CA. The public CAs are tried first, the own CA if the server is not trusted by them.
+
+Setting `update/allow_http` to `on` also allows plain `http` servers, e.g. a local webserver without certificates. As `http` has no certificates, these servers are not verified at all, `https` servers are still verified. Setting `update/verify` to `off` stops checking the certificates of `https` servers as well. In both cases, anyone in the network or on the way to the update server could install their own firmware, so the web interface asks for confirmation and shows a warning in the firmware status. A new firmware has to connect to the network (and to MQTT if enabled) within 5 minutes after the update, otherwise the previous firmware is restored. A restored firmware is not installed automatically again, a newer release or a manual installation is required.
 
 ## Hardware
 

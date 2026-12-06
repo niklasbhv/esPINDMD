@@ -28,6 +28,7 @@
 #include "network/Auth.hpp"
 #include "network/Certificate.hpp"
 #include "network/Mqtt.hpp"
+#include "network/TrustStore.hpp"
 #include "network/Web.hpp"
 #include "network/Wifi.hpp"
 #include "rtc/Ds3231.hpp"

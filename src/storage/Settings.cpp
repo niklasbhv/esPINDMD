@@ -126,6 +126,8 @@ Setting all[] = {
   {"update/url", &ota::manifest_url, 0, 255, NONE, "URL of the release manifest"},
   {"update/interval", &ota::check_interval, 0, 8760, NONE, "Hours between update checks, 0 only on boot"},
   {"update/auto", &ota::auto_install, 0, 1, NONE, "Install new firmware automatically"},
+  {"update/verify", &ota::verify, 0, 1, NONE, "Verify https update servers using the public CAs and /certs/ca.crt"},
+  {"update/allow_http", &ota::allow_http, 0, 1, NONE, "Also allow unencrypted http update servers, which can't be verified"},
 };
 // clang-format on
 

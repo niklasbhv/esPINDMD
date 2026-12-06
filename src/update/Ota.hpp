@@ -18,6 +18,7 @@
 
 #include <Arduino.h>
 #include <HTTPClient.h>
+#include <WiFiClient.h>
 
 #include <atomic>
 #include <functional>
@@ -36,6 +37,12 @@ inline std::string manifest_url =
 inline uint16_t check_interval = 6;
 // Install new releases automatically once they are found
 inline bool auto_install = false;
+// Verify https servers using the public CAs and the own CA of the device.
+// The firmware is checked against the hash in the manifest, so this keeps
+// others from providing their own firmware.
+inline bool verify = true;
+// Also allow unencrypted http servers, which can't be verified
+inline bool allow_http = false;
 
 // Time a new firmware has to prove itself before it gets rolled back
 constexpr uint32_t CONFIRM_TIMEOUT_MS = 5 * 60 * 1000;
@@ -91,6 +98,8 @@ class Ota {
 
   bool get(const std::string& url,
            const std::function<bool(HTTPClient&)>& handler);
+  bool request(WiFiClient& client, const std::string& url,
+               const std::function<bool(HTTPClient&)>& handler);
   std::string resolve(const std::string& url) const;
   bool download(HTTPClient& http, const ProgressCallback& progress);
   static std::string lastInstalled();

@@ -114,6 +114,8 @@
   "update": {
     "url": "https://github.com/niklasbhv/esPINDMD/releases/latest/download/manifest.json",
     "interval": 6,
-    "auto": false
+    "auto": false,
+    "verify": true,
+    "allow_http": false
   }
 }

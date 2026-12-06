@@ -304,6 +304,24 @@
           "label": "Firmware",
           "description": "Firmware of the device, updated over the air",
           "sdfProperty": {
+            "verifyServer": {
+              "label": "Verify server",
+              "description": "Whether https update servers have to present a certificate of a public CA or of the own CA of the device. Without it, anyone in the network could provide their own firmware.",
+              "type": "boolean",
+              "default": true,
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            },
+            "allowHttp": {
+              "label": "Allow http",
+              "description": "Whether updates may also be downloaded from unencrypted http servers, which can't be verified. Anyone in the network could then provide their own firmware.",
+              "type": "boolean",
+              "default": false,
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            },
             "installedVersion": {
               "label": "Installed version",
               "description": "Version of the running firmware",

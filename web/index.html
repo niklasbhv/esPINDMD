@@ -366,7 +366,7 @@ function render(s) {
       !s.mqtt.enabled ? "" : s.mqtt.connected ? "ok" : "bad"],
     s.mqtt.enabled && (!s.mqtt.tls ? ["MQTT security", "Unencrypted", "warn"]
       : s.mqtt.tls_error ? ["MQTT security", "Certificate error, see log", "bad"]
-      : ["MQTT security", "TLS, " + (s.mqtt.own_ca ? "own CA" : "public CAs") + (s.mqtt.client_certificate ? ", client certificate" : ""), "ok"]),
+      : ["MQTT security", "TLS, " + s.mqtt.trust + (s.mqtt.client_certificate ? ", client certificate" : ""), "ok"]),
   ]);
   const light = !s.light.connected ? ["Not connected", ""] : !s.light.responding ? ["Not responding", "bad"]
     : [s.light.lux.toFixed(1) + " lx", "ok"];
@@ -388,6 +388,8 @@ function render(s) {
     ["Status", u.installing ? "Installing" : u.available ? "Update available" : u.checked ? "Up to date" : "–",
       u.installing ? "warn" : u.available ? "warn" : u.checked ? "ok" : ""],
     ["Auto install", u.auto ? "On" : "Off"],
+    ["Verification", u.verify ? "On" : "Off, https servers are not verified", u.verify ? "ok" : "warn"],
+    u.allow_http && ["Unencrypted http", "Allowed, not verified", "warn"],
   ]);
   $("update-progress").classList.toggle("hidden", !u.installing);
   if (u.progress >= 0) $("update-progress").value = u.progress;
@@ -469,6 +471,11 @@ async function reboot() {
 }
 
 const CONFIRM_ENABLE = {
+  "update/allow_http":
+    "Updates may then also be downloaded from unencrypted http servers, which can't be verified.\n\n" +
+    "Anyone in your network or on the way to the update server could change the downloaded " +
+    "manifest and install their own firmware on the device.\n\n" +
+    "Allow http update servers?",
   "application/sleep/deep":
     "Deep sleep turns the whole device off between the sleep start and end.\n\n" +
     "Until the end, the web interface, MQTT and Home Assistant can't reach it, " +
@@ -476,6 +483,15 @@ const CONFIRM_ENABLE = {
     "To wake it up early, disconnect and reconnect its power, it then stays awake until the next sleep start.\n\n" +
     "Deep sleep needs a connected DS3231 real time clock, without one only the matrix turns off.\n\n" +
     "Enable deep sleep?",
+};
+
+// Turning these off needs confirming, it weakens the security of the device
+const CONFIRM_DISABLE = {
+  "update/verify":
+    "Without verification, the certificates of https update servers are not checked.\n\n" +
+    "Anyone in your network or on the way to the update server could then install " +
+    "their own firmware on the device.\n\n" +
+    "Disable the verification?",
 };
 
 // Settings are generated from their description on the device
@@ -524,6 +540,11 @@ function settingRow(s) {
       const warning = CONFIRM_ENABLE[s.path];
       if (warning && checkbox.checked && !s.value && !confirm(warning)) {
         checkbox.checked = false;
+        return;
+      }
+      const disableWarning = CONFIRM_DISABLE[s.path];
+      if (disableWarning && !checkbox.checked && s.value && !confirm(disableWarning)) {
+        checkbox.checked = true;
         return;
       }
       track(s, row, checkbox.checked, checkbox.checked !== s.value);

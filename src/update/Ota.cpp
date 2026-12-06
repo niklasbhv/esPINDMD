@@ -26,11 +26,7 @@
 
 #include <memory>
 
-// Root certificate bundle shipped with the framework, used to verify HTTPS
-// connections, e.g. to GitHub
-extern const uint8_t x509_crt_bundle_start[] asm(
-    "_binary_x509_crt_bundle_start");
-extern const uint8_t x509_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
+#include "network/TrustStore.hpp"
 
 /**
  * Overrides the weak function of the Arduino core, which would otherwise mark
@@ -312,25 +308,68 @@ bool Ota::download(HTTPClient& http, const ProgressCallback& progress) {
  * Function used to send a GET request, uses TLS for https URLs.
  * Redirects are followed, as GitHub redirects release downloads.
  *
+ * Unencrypted http URLs are only used if allowed. With verification
+ * enabled, https servers have to present a certificate of a public CA or
+ * of the own CA of the device.
+ * The manifest contains the hash of the firmware, so the verification is
+ * what keeps others from providing their own firmware.
+ *
  * @param handler Invoked with the response if the request succeeded
  */
 bool Ota::get(const std::string& url,
               const std::function<bool(HTTPClient&)>& handler) {
-  std::unique_ptr<WiFiClient> client;
-  if (url.rfind("https://", 0) == 0) {
-    auto secure = std::make_unique<WiFiClientSecure>();
-    secure->setCACertBundle(x509_crt_bundle_start,
-                            x509_crt_bundle_end - x509_crt_bundle_start);
-    client = std::move(secure);
-  } else {
-    client = std::make_unique<WiFiClient>();
+  using network::trust::Source;
+  using network::trust::TrustStore;
+  bool https = url.rfind("https://", 0) == 0;
+  if (!https) {
+    if (!allow_http) {
+      Serial.printf(
+          "OTA: Refusing the unencrypted URL %s, use https or enable "
+          "update/allow_http\r\n",
+          url.c_str());
+      return false;
+    }
+    // Plain http has no certificate to check
+    Serial.printf("OTA: Using the unencrypted URL %s, it is not verified\r\n",
+                  url.c_str());
+    WiFiClient client;
+    return request(client, url, handler);
   }
 
+  if (!verify) {
+    Serial.println(
+        "OTA: Certificate verification is disabled, the https server is "
+        "not verified");
+    WiFiClientSecure client;
+    client.setInsecure();
+    return request(client, url, handler);
+  }
+
+  // The public CAs first, as releases are downloaded from GitHub
+  const Source sources[] = {Source::PUBLIC, Source::OWN};
+  size_t count = TrustStore::hasOwnCa() ? 2 : 1;
+  for (size_t i = 0; i < count; i++) {
+    WiFiClientSecure client;
+    TrustStore::apply(client, sources[i]);
+    if (request(client, url, handler)) return true;
+    if (i + 1 >= count || !TrustStore::verificationFailed(client)) break;
+    Serial.printf("OTA: The server is not trusted by the %s, trying the %s\r\n",
+                  TrustStore::name(sources[i]),
+                  TrustStore::name(sources[i + 1]));
+  }
+  return false;
+}
+
+/**
+ * Function used to send a GET request using the given client
+ */
+bool Ota::request(WiFiClient& client, const std::string& url,
+                  const std::function<bool(HTTPClient&)>& handler) {
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   http.setTimeout(DOWNLOAD_TIMEOUT_MS);
   http.setUserAgent("esPINDMD/" ESPINDMD_VERSION);
-  if (!http.begin(*client, url.c_str())) {
+  if (!http.begin(client, url.c_str())) {
     Serial.printf("OTA: Invalid URL %s\r\n", url.c_str());
     return false;
   }

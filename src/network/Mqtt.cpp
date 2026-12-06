@@ -23,29 +23,14 @@
 #include <cmath>
 
 #include "application/Sleep.hpp"
+#include "network/TrustStore.hpp"
 #include "storage/DeviceKey.hpp"
 #include "storage/Sd.hpp"
 #include "update/Version.hpp"
 
-// Root certificate bundle shipped with the framework, shared with the OTA
-// updates, so verifying public CAs needs no additional flash
-extern const uint8_t x509_crt_bundle_start[] asm(
-    "_binary_x509_crt_bundle_start");
-extern const uint8_t x509_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
-
 namespace network::mqtt {
 
 namespace {
-
-bool validCertificate(const std::string& pem) {
-  mbedtls_x509_crt crt;
-  mbedtls_x509_crt_init(&crt);
-  bool ok = mbedtls_x509_crt_parse(
-                &crt, reinterpret_cast<const unsigned char*>(pem.c_str()),
-                pem.length() + 1) == 0;
-  mbedtls_x509_crt_free(&crt);
-  return ok;
-}
 
 /**
  * Function used to check that the private key belongs to the certificate
@@ -259,6 +244,19 @@ bool Mqtt::connect() {
       char error[128];
       if (_secure_client.lastError(error, sizeof(error)) != 0) {
         Serial.printf("MQTT: TLS error: %s\r\n", error);
+      }
+      // Trusting the public CAs and the own CA, the other one is tried on
+      // the next attempt
+      if (_trust_count > 1 &&
+          trust::TrustStore::verificationFailed(_secure_client)) {
+        trust::Source failed = _trust_sources[_trust_index];
+        _trust_index = (_trust_index + 1) % _trust_count;
+        applyTrust();
+        Serial.printf(
+            "MQTT: The broker is not trusted by the %s, trying the "
+            "%s next\r\n",
+            trust::TrustStore::name(failed),
+            trust::TrustStore::name(_trust_sources[_trust_index]));
       }
     }
     return false;
@@ -788,7 +786,18 @@ void Mqtt::onLightCommand(uint8_t* payload, size_t length) {
  */
 bool Mqtt::connected() { return _mqtt_client.connected(); }
 
-bool Mqtt::ownCa() const { return _own_ca; }
+const char* Mqtt::trustDescription() const {
+  if (_pinned_ca) return "own CA (mqtt)";
+  return _trust_count > 1 ? "public CAs + own CA" : "public CAs";
+}
+
+/**
+ * Function used to configure the TLS client for the current trust source
+ */
+void Mqtt::applyTrust() {
+  trust::TrustStore::apply(_secure_client, _trust_sources[_trust_index],
+                           _pinned_ca ? &_ca_pem : nullptr);
+}
 
 bool Mqtt::clientCertificate() const { return _client_certificate; }
 
@@ -804,20 +813,27 @@ bool Mqtt::setupTls() {
   bool found = false;
   if (!readCertificateFile(CA_CERTIFICATE_PATH, _ca_pem, found)) return false;
   if (found) {
-    if (!validCertificate(_ca_pem)) {
+    if (!trust::TrustStore::validCertificate(_ca_pem)) {
       Serial.printf("MQTT: %s is no valid PEM certificate\r\n",
                     CA_CERTIFICATE_PATH);
       return false;
     }
-    _secure_client.setCACert(_ca_pem.c_str());
-    _own_ca = true;
-    Serial.printf("MQTT: Verifying the broker using %s\r\n",
+    // Only this CA is trusted for MQTT
+    _pinned_ca = true;
+    _trust_sources[0] = trust::Source::OWN;
+    _trust_count = 1;
+    Serial.printf("MQTT: Verifying the broker using %s only\r\n",
                   CA_CERTIFICATE_PATH);
   } else {
-    _secure_client.setCACertBundle(x509_crt_bundle_start,
-                                   x509_crt_bundle_end - x509_crt_bundle_start);
-    Serial.println("MQTT: Verifying the broker using the public CAs");
+    _trust_sources[0] = trust::Source::PUBLIC;
+    _trust_sources[1] = trust::Source::OWN;
+    _trust_count = trust::TrustStore::hasOwnCa() ? 2 : 1;
+    Serial.printf(
+        "MQTT: Verifying the broker using the %s\r\n",
+        _trust_count > 1 ? "public CAs and the own CA" : "public CAs");
   }
+  _trust_index = 0;
+  applyTrust();
 
   bool certificate_found = false;
   bool key_found = false;
