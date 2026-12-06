@@ -417,6 +417,14 @@ void SystemController::setupWeb() {
     if (_mqtt) _mqtt->publishLightState();
   };
   handlers.on_reboot = [this]() { requestRestart(); };
+  handlers.unavailable_reason =
+      [this](const storage::settings::Setting& setting) -> const char* {
+    auto* flag = std::get_if<bool*>(&setting.value);
+    if (flag && *flag == &application::sleep::deep && !_rtc) {
+      return "Needs a connected DS3231 real time clock";
+    }
+    return nullptr;
+  };
   _web = std::make_unique<network::web::Web>(
       std::move(handlers), createActions(), _wifi->hostname());
   // Generating the certificate on the first boot blocks for a moment, the

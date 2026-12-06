@@ -78,6 +78,8 @@ button:disabled { opacity: .5; cursor: default; }
 .switch input:checked + span::before { transform: translateX(18px); }
 /* Keeps the switch at its size, rows stretch their labels */
 .row label.switch { flex: none; }
+.switch input:disabled + span { opacity: .4; cursor: not-allowed; }
+.setting .unavailable { grid-column: 1 / -1; color: var(--warn); font-size: 13px; }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 progress { width: 100%; accent-color: var(--accent); }
 .hidden { display: none !important; }
@@ -513,7 +515,8 @@ function settingRow(s) {
   if (s.reboot) name.append(el("span", { className: "tag", textContent: "reboot" }));
   let input;
   if (s.type === "bool") {
-    const checkbox = el("input", { type: "checkbox", checked: s.value });
+    // Unavailable switches can only be turned off
+    const checkbox = el("input", { type: "checkbox", checked: s.value, disabled: !!s.unavailable && !s.value });
     checkbox.onchange = () => {
       // Turning it on needs confirming, the device is unreachable while sleeping
       const warning = CONFIRM_ENABLE[s.path];
@@ -541,6 +544,7 @@ function settingRow(s) {
     }
   }
   row.append(name, el("div", { className: "control" }, input), el("div", { className: "desc", textContent: s.description }));
+  if (s.unavailable) row.append(el("div", { className: "unavailable", textContent: s.unavailable }));
   return row;
 }
 

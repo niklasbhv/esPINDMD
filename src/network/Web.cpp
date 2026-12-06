@@ -588,6 +588,10 @@ int Web::handleGetSettings(JsonDocument& response) {
     entry["min"] = setting.min;
     entry["max"] = setting.max;
     entry["reboot"] = setting.hasFlag(storage::settings::REBOOT);
+    if (_handlers.unavailable_reason) {
+      const char* reason = _handlers.unavailable_reason(setting);
+      if (reason) entry["unavailable"] = reason;
+    }
     bool secret = setting.hasFlag(storage::settings::SECRET);
     // Transient settings are set as long as their stored form is, e.g. the
     // hash of a password
@@ -688,8 +692,15 @@ int Web::handleSetSettings(const JsonDocument& body, JsonDocument& response) {
       }
     }
     std::string error;
+    const char* unavailable = setting && _handlers.unavailable_reason
+                                  ? _handlers.unavailable_reason(*setting)
+                                  : nullptr;
     if (!setting || setting->hasFlag(storage::settings::HIDDEN)) {
       errors[pair.key()] = "Unknown setting";
+    } else if (unavailable &&
+               !(pair.value().is<bool>() && !pair.value().as<bool>())) {
+      // Only turning it off is allowed, e.g. after removing the hardware
+      errors[pair.key()] = unavailable;
     } else if (!apply(*setting, pair.value(), error)) {
       errors[pair.key()] = error;
     } else {
