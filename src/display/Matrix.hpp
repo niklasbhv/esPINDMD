@@ -79,6 +79,10 @@ class Matrix {
   static void setAmbientLevel(uint8_t level);
   static void setPower(bool on);
   static bool isOn();
+  // Blanks the matrix and stops driving it before a deep sleep. Returns the
+  // OE pin, which is set to disable the output and has to be held at its
+  // level while sleeping, -1 if there is none.
+  static int8_t prepareDeepSleep();
   static void printClock(const String& time);
   static void printDate(const String& date);
   static void printLogo();

@@ -107,6 +107,19 @@ void Matrix::setPower(bool on) {
 
 bool Matrix::isOn() { return power; }
 
+int8_t Matrix::prepareDeepSleep() {
+  if (dma_display) {
+    dma_display->clearScreen();
+    dma_display->setBrightness8(0);
+    dma_display->stopDMAoutput();
+  }
+  if (pins_oe < 0) return -1;
+  // OE is active low, high keeps the LEDs off even with floating data pins
+  pinMode(pins_oe, OUTPUT);
+  digitalWrite(pins_oe, HIGH);
+  return pins_oe;
+}
+
 void Matrix::setCenteredCursorPosition(const String &text) {
   int16_t x, y;
   int16_t x1, y1;

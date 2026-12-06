@@ -241,6 +241,9 @@ class Mqtt {
   void publishTimeSource();
   void publishRtcTemperature();
   void publishSleepState();
+  // Marks the device as unavailable and disconnects, e.g. before a deep
+  // sleep, instead of waiting for the broker to notice the missing device
+  void goOffline();
   bool connected();
   // Whether the broker is verified using ca.crt instead of the public CAs
   bool ownCa() const;

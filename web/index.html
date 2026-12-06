@@ -345,7 +345,9 @@ function render(s) {
   }
   const sleep = s.display.sleep;
   $("sleep-info").textContent = !sleep.enable ? "Off"
-    : `${sleep.start} – ${sleep.end}` + (sleep.active ? " · sleeping" : "");
+    : `${sleep.start} – ${sleep.end}` +
+      (sleep.deep ? (sleep.deep_available ? " · deep sleep" : " · deep sleep needs RTC") : "") +
+      (sleep.active ? " · sleeping" : "");
 
   fill("s-time", [
     ["Local time", s.time.synced ? s.time.local : "Not synced", s.time.synced ? "ok" : "warn"],
@@ -459,6 +461,16 @@ async function reboot() {
   toast("Rebooting…");
 }
 
+const CONFIRM_ENABLE = {
+  "application/sleep/deep":
+    "Deep sleep turns the whole device off between the sleep start and end.\n\n" +
+    "Until the end, the web interface, MQTT and Home Assistant can't reach it, " +
+    "and it can't be controlled at all.\n\n" +
+    "To wake it up early, disconnect and reconnect its power, it then stays awake until the next sleep start.\n\n" +
+    "Deep sleep needs a connected DS3231 real time clock, without one only the matrix turns off.\n\n" +
+    "Enable deep sleep?",
+};
+
 // Settings are generated from their description on the device
 let settings = [];
 const changes = new Map();
@@ -499,7 +511,15 @@ function settingRow(s) {
   let input;
   if (s.type === "bool") {
     input = el("input", { type: "checkbox", checked: s.value });
-    input.onchange = () => track(s, row, input.checked, input.checked !== s.value);
+    input.onchange = () => {
+      // Turning it on needs confirming, the device is unreachable while sleeping
+      const warning = CONFIRM_ENABLE[s.path];
+      if (warning && input.checked && !s.value && !confirm(warning)) {
+        input.checked = false;
+        return;
+      }
+      track(s, row, input.checked, input.checked !== s.value);
+    };
     const wrap = el("span", { className: "switch" }, [input, el("span")]);
     wrap.onclick = (e) => { if (e.target !== input) { input.checked = !input.checked; input.onchange(); } };
     input = el("div", {}, wrap);

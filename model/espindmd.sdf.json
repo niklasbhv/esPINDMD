@@ -127,6 +127,15 @@
               "observable": true,
               "nullable": false
             },
+            "deep": {
+              "label": "Deep sleep",
+              "description": "Whether the whole device goes into deep sleep during the time frame instead of only turning the matrix off. The device is unreachable until the end, power cycling wakes it up early and keeps it awake until the next time frame. Only used with a DS3231 real time clock.",
+              "type": "boolean",
+              "default": false,
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            },
             "active": {
               "label": "Active",
               "description": "Whether the current time is within the time frame of the enabled schedule",

@@ -21,6 +21,7 @@
 #include "bus/I2c.hpp"
 #include "cli/Cli.hpp"
 #include "controller/Action.hpp"
+#include "controller/DeepSleep.hpp"
 #include "display/Matrix.hpp"
 #include "network/Auth.hpp"
 #include "network/Certificate.hpp"
@@ -83,6 +84,8 @@ class SystemController {
   void fillState(JsonObject state);
   void requestRestart();
   void updateSleep();
+  bool deepSleepAvailable() const;
+  [[noreturn]] void enterDeepSleep();
   void setPowerManually(bool on);
   void setupMqtt();
   void setupCli();

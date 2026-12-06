@@ -25,6 +25,19 @@ void SystemController::begin() {
   // The configuration is loaded from the internal flash first, as it
   // contains the pins of the SD card and the matrix
   storage::configuration::Configuration::load();
+  // After waking up early from a deep sleep, the device sleeps again before
+  // anything is shown on the matrix. It needs the time of the RTC, as the
+  // timer of the deep sleep is not accurate.
+  controller::deep_sleep::DeepSleep::resumeIfEarly([](time_t& now) {
+    if (!bus::i2c::I2c::begin()) return false;
+    rtc::Ds3231 rtc;
+    bool ok = rtc.begin() && rtc.read(now);
+    bus::i2c::I2c::end();
+    return ok;
+  });
+  // Any other boot within the time frame, e.g. after power cycling, stays
+  // awake until the next one
+  if (application::sleep::deep) _sleep.skipCurrentTimeFrame();
 
   Serial.println("SystemController: Initializing the hardware components...");
   // A config.json on the SD card overrides the stored configuration
@@ -558,6 +571,8 @@ void SystemController::fillState(JsonObject state) {
   sleep["start"] = application::sleep::start;
   sleep["end"] = application::sleep::end;
   sleep["active"] = _sleep.inTimeFrame();
+  sleep["deep"] = application::sleep::deep;
+  sleep["deep_available"] = deepSleepAvailable();
   JsonObject colour = display["colour"].to<JsonObject>();
   colour["r"] = application::clock::colour_r;
   colour["g"] = application::clock::colour_g;
@@ -623,14 +638,69 @@ void SystemController::updateSleep() {
     minutes = local.tm_hour * 60 + local.tm_min;
   }
   using Action = application::sleep::Schedule::Action;
-  Action action = _sleep.update(minutes, display::matrix::Matrix::isOn());
+  // The whole device sleeps even with the matrix turned off, it boots up
+  // fresh afterwards
+  bool deep = application::sleep::deep && deepSleepAvailable();
+  Action action =
+      _sleep.update(minutes, display::matrix::Matrix::isOn() || deep);
   if (action == Action::NONE) return;
+  if (action == Action::SLEEP && deep) enterDeepSleep();
+  if (action == Action::SLEEP && application::sleep::deep) {
+    Serial.println(
+        "Sleep: Deep sleep needs a working DS3231 real time clock, only "
+        "turning the matrix off");
+  }
   bool on = action == Action::WAKE;
   Serial.printf(on ? "Sleep: Waking up, turned the matrix on\r\n"
                    : "Sleep: Turned the matrix off until %s\r\n",
                 application::sleep::end.c_str());
   display::matrix::Matrix::setPower(on);
   if (_mqtt) _mqtt->publishLightState();
+}
+
+/**
+ * Function used to check if deep sleep can be used, it needs the RTC to
+ * keep the time while sleeping and to check it after waking up
+ */
+bool SystemController::deepSleepAvailable() const {
+  return _rtc && _rtc->responding() && _rtc->valid();
+}
+
+/**
+ * Function used to put the whole device into deep sleep until the end of
+ * the time frame. It is unreachable until then, power cycling wakes it up.
+ */
+void SystemController::enterDeepSleep() {
+  uint16_t end_minutes = 0;
+  application::sleep::parseTime(application::sleep::end, end_minutes);
+  time_t now = time(nullptr);
+  // The end in local time today or tomorrow, mktime applies daylight
+  // saving time changes in between
+  time_t until = 0;
+  for (int days = 0; days <= 1 && until <= now; days++) {
+    struct tm local;
+    localtime_r(&now, &local);
+    local.tm_mday += days;
+    local.tm_hour = end_minutes / 60;
+    local.tm_min = end_minutes % 60;
+    local.tm_sec = 0;
+    local.tm_isdst = -1;
+    until = mktime(&local);
+  }
+
+  Serial.printf(
+      "Sleep: Entering deep sleep until %s, the device is unreachable until "
+      "then. Power cycle it to wake it up early.\r\n",
+      application::sleep::end.c_str());
+  // Shown for a moment, so the dark matrix isn't mistaken for a failure
+  display::matrix::Matrix::setPower(true);
+  display::matrix::Matrix::printLines(
+      {"Deep sleep", String("until ") + application::sleep::end.c_str()});
+  delay(NOTICE_MS);
+  if (_config_dirty) storage::configuration::Configuration::save();
+  if (_mqtt) _mqtt->goOffline();
+  int8_t held_pin = display::matrix::Matrix::prepareDeepSleep();
+  controller::deep_sleep::DeepSleep::enter(until, now, held_pin);
 }
 
 /**

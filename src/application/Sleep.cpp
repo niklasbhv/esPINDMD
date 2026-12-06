@@ -57,6 +57,14 @@ Schedule::Action Schedule::update(int16_t minutes_of_day, bool matrix_on) {
                 parseTime(end, to);
   bool in_time_frame =
       active && within(static_cast<uint16_t>(minutes_of_day), from, to);
+  // Only decided once the time is known
+  if (_skip_current && minutes_of_day >= 0) {
+    _skip_current = false;
+    if (in_time_frame) {
+      _in_time_frame = true;
+      return Action::NONE;
+    }
+  }
   if (in_time_frame == _in_time_frame) return Action::NONE;
   _in_time_frame = in_time_frame;
 
@@ -73,6 +81,8 @@ Schedule::Action Schedule::update(int16_t minutes_of_day, bool matrix_on) {
 }
 
 void Schedule::manualPowerChange() { _put_to_sleep = false; }
+
+void Schedule::skipCurrentTimeFrame() { _skip_current = true; }
 
 bool Schedule::inTimeFrame() const { return _in_time_frame; }
 

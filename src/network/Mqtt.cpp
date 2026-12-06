@@ -615,6 +615,12 @@ void Mqtt::publishUpdateState() {
 /**
  * Function used to publish the current order of the GIFs
  */
+void Mqtt::goOffline() {
+  if (!_mqtt_client.connected()) return;
+  _mqtt_client.publish(_availability_topic.c_str(), "offline", true);
+  _mqtt_client.disconnect();
+}
+
 void Mqtt::publishSleepState() {
   if (!_mqtt_client.connected() || !_handlers.get_sleep) return;
   SleepState state = _handlers.get_sleep();

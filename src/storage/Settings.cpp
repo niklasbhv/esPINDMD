@@ -63,6 +63,7 @@ Setting all[] = {
   {"application/sleep/enable", &sleep::enable, 0, 1, NONE, "Turn the matrix off between start and end, it stays reachable via MQTT and the web interface"},
   {"application/sleep/start", &sleep::start, sleep::TIME_LENGTH, sleep::TIME_LENGTH, NONE, "Local time the matrix turns off, e.g. 22:00", nullptr, nullptr, &sleep::validTime},
   {"application/sleep/end", &sleep::end, sleep::TIME_LENGTH, sleep::TIME_LENGTH, NONE, "Local time the matrix turns on again, e.g. 07:00", nullptr, nullptr, &sleep::validTime},
+  {"application/sleep/deep", &sleep::deep, 0, 1, NONE, "Deep sleep the whole device instead, it is unreachable until the end. Needs a DS3231 RTC, power cycle to wake it up early."},
 
   // Bus configuration
   {"bus/i2c/pins/sda", &i2c::pins_sda, 0, PIN_MAX, REBOOT, "SDA pin of the STEMMA QT / Qwiic port"},

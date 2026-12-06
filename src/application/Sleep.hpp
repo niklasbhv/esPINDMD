@@ -27,6 +27,11 @@ namespace application::sleep {
 inline bool enable = false;
 inline std::string start = "22:00";
 inline std::string end = "07:00";
+// Put the whole device into deep sleep during the time frame instead of
+// only turning the matrix off. It is unreachable until the end, e.g. via
+// MQTT, and only used with a DS3231 real time clock, which keeps the time
+// accurate while sleeping.
+inline bool deep = false;
 
 // Length of "HH:MM"
 constexpr size_t TIME_LENGTH = 5;
@@ -53,6 +58,8 @@ class Schedule {
   bool _in_time_frame = false;
   // The schedule turned the matrix off and turns it on again
   bool _put_to_sleep = false;
+  // Stay awake if the time frame already started, see skipCurrentTimeFrame
+  bool _skip_current = false;
 
  public:
   // Evaluates the schedule, minutes_of_day is negative while the time is
@@ -61,6 +68,10 @@ class Schedule {
   // Invoked when the matrix was turned on or off manually, which takes
   // precedence until the time frame starts or ends the next time
   void manualPowerChange();
+  // Does not sleep if the device is within the time frame once the time is
+  // known, only from the next time frame on. Used after booting with deep
+  // sleep enabled, so power cycling the device wakes it up.
+  void skipCurrentTimeFrame();
   // Whether the current time is within the time frame of an enabled
   // schedule
   bool inTimeFrame() const;
