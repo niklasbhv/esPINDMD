@@ -66,6 +66,8 @@ struct Setting {
   // form, true if that changed. Invoked after loading the configuration
   // and after changing the setting.
   bool (*consume)() = nullptr;
+  // Strings only: additional check of the value, e.g. its format
+  bool (*validate)(const std::string& value, std::string& error) = nullptr;
 
   // Name of the setting, the last segment of the path
   const char* name() const;

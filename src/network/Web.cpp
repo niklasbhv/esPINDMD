@@ -633,6 +633,10 @@ bool Web::apply(Setting& setting, JsonVariantConst value, std::string& error) {
             error = "Invalid length, allowed is " + setting.range();
             return false;
           }
+          if (setting.validate && !text.empty() &&
+              !setting.validate(text, error)) {
+            return false;
+          }
           if (setting.value == storage::settings::Value(&auth::password) &&
               text == auth::DEFAULT_PASSWORD) {
             error = "Choose a password other than the default one";

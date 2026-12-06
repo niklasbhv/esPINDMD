@@ -42,6 +42,14 @@ The esPINDMD can be set up in two ways, which can also be combined:
 
 GIFs are played from the `gif` directory of the SD card, including all sub directories. The directory is created on boot if it is missing. The esPINDMD keeps an index of all GIFs (`.gifindex` in the root of the SD card), which is rebuilt on boot whenever the `gif` directory changed and is used to play them in random order. Setting `application/gif/random` to `off` plays them in the order of the index instead, with MQTT enabled this can also be changed using the `GIF order` select in Home Assistant. Without a SD card, the esPINDMD runs as a clock only.
 
+## Sleep schedule
+
+The matrix can be turned off at night. With `application/sleep/enable` set to `on`, it turns off at `application/sleep/start` and on again at `application/sleep/end`, both local time as `HH:MM`. The time frame may span midnight, e.g. from `17:00` to `08:00`.
+
+Only the matrix sleeps, the esPINDMD stays connected to the network. It can still be controlled using MQTT and the web interface, the light in Home Assistant shows the matrix as off while sleeping. Turning the matrix on during the time frame keeps it on until the next time frame starts, and a matrix that was already turned off before the time frame stays off afterwards. The schedule is inactive until the time is known, e.g. after the first NTP sync or from the real time clock.
+
+With MQTT enabled, the schedule shows up in Home Assistant as the `Sleep schedule` switch and the `Sleep start` and `Sleep end` text entities.
+
 ## MQTT over TLS
 
 MQTT connects unencrypted by default. Setting `network/mqtt/tls` to `on` connects using TLS (MQTTS) instead, brokers usually expect it on port `8883` (`network/mqtt/port`). With TLS enabled, the device never falls back to an unencrypted connection. If the certificates can't be used, it doesn't connect at all and the log and the web interface show the error.

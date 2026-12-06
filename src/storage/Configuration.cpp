@@ -133,6 +133,15 @@ static bool fromJson(const JsonDocument& doc) {
                           setting.path, setting.range().c_str());
             return;
           }
+          if constexpr (std::is_same_v<T, std::string>) {
+            std::string error;
+            if (setting.validate && !result.empty() &&
+                !setting.validate(result, error)) {
+              Serial.printf("Configuration: Ignoring %s, %s\r\n", setting.path,
+                            error.c_str());
+              return;
+            }
+          }
           *target = result;
           assigned[i] = setting.hasFlag(settings::TRANSIENT);
         },

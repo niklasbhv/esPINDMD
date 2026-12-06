@@ -18,6 +18,7 @@
         "#/sdfThing/esPINDMD/sdfObject/gif",
         "#/sdfThing/esPINDMD/sdfObject/clock",
         "#/sdfThing/esPINDMD/sdfObject/firmware",
+        "#/sdfThing/esPINDMD/sdfObject/sleep",
         "#/sdfThing/esPINDMD/sdfObject/webInterface"
       ],
       "sdfObject": {
@@ -89,6 +90,49 @@
               "default": "Random",
               "writable": true,
               "observable": true,
+              "nullable": false
+            }
+          }
+        },
+        "sleep": {
+          "label": "Sleep",
+          "description": "Sleep schedule of the matrix. Between start and end, local time, the matrix is turned off. The device stays connected and can be controlled, e.g. turning the matrix on manually keeps it on until the next time frame starts. Inactive while the time is unknown.",
+          "sdfProperty": {
+            "enabled": {
+              "label": "Enabled",
+              "description": "Whether the sleep schedule is used",
+              "type": "boolean",
+              "default": false,
+              "writable": true,
+              "observable": true,
+              "nullable": false
+            },
+            "start": {
+              "label": "Start",
+              "description": "Local time the matrix turns off, the time frame may span midnight",
+              "type": "string",
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+              "default": "22:00",
+              "writable": true,
+              "observable": true,
+              "nullable": false
+            },
+            "end": {
+              "label": "End",
+              "description": "Local time the matrix turns on again, if the schedule turned it off",
+              "type": "string",
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+              "default": "07:00",
+              "writable": true,
+              "observable": true,
+              "nullable": false
+            },
+            "active": {
+              "label": "Active",
+              "description": "Whether the current time is within the time frame of the enabled schedule",
+              "type": "boolean",
+              "writable": false,
+              "observable": false,
               "nullable": false
             }
           }

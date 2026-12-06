@@ -179,9 +179,7 @@ void SystemController::setupMqtt() {
           _config_changed_at = millis();
           _config_dirty = true;
         }
-        if (command.on) {
-          display::matrix::Matrix::setPower(*command.on);
-        }
+        if (command.on) setPowerManually(*command.on);
       };
   handlers.get_light_state = []() {
     return network::mqtt::LightState{
@@ -222,6 +220,29 @@ void SystemController::setupMqtt() {
   if (_rtc) {
     handlers.get_rtc_temperature = [this]() { return _rtc->temperature(); };
   }
+  handlers.get_sleep = []() {
+    return network::mqtt::SleepState{application::sleep::enable,
+                                     application::sleep::start,
+                                     application::sleep::end};
+  };
+  handlers.on_sleep_enable = [this](bool enable) {
+    if (enable == application::sleep::enable) return;
+    application::sleep::enable = enable;
+    _config_changed_at = millis();
+    _config_dirty = true;
+  };
+  handlers.on_sleep_time = [this](bool start, const std::string& time) {
+    std::string error;
+    if (!application::sleep::validTime(time, error)) return false;
+    std::string& target =
+        start ? application::sleep::start : application::sleep::end;
+    if (target != time) {
+      target = time;
+      _config_changed_at = millis();
+      _config_dirty = true;
+    }
+    return true;
+  };
   handlers.get_update_state = [this]() {
     const update::ota::Release& latest = _ota.latest();
     network::mqtt::UpdateState state;
@@ -335,6 +356,11 @@ void SystemController::onSettingChanged(
     if (_mqtt) _mqtt->publishAutoBrightnessState();
   }
   auto* text = std::get_if<std::string*>(&setting.value);
+  if ((flag && *flag == &application::sleep::enable) ||
+      (text && (*text == &application::sleep::start ||
+                *text == &application::sleep::end))) {
+    if (_mqtt) _mqtt->publishSleepState();
+  }
   if (text && *text == &application::clock::ntp_timezone) {
     application::clock::Clock::applyTimezone();
   }
@@ -373,7 +399,7 @@ void SystemController::setupWeb() {
     onSettingChanged(setting);
   };
   handlers.on_power = [this](bool on) {
-    display::matrix::Matrix::setPower(on);
+    setPowerManually(on);
     if (_mqtt) _mqtt->publishLightState();
   };
   handlers.on_reboot = [this]() { requestRestart(); };
@@ -527,6 +553,11 @@ void SystemController::fillState(JsonObject state) {
   display["on"] = display::matrix::Matrix::isOn();
   display["brightness"] = display::matrix::brightness;
   display["auto_brightness"] = display::matrix::dimming_enable;
+  JsonObject sleep = display["sleep"].to<JsonObject>();
+  sleep["enable"] = application::sleep::enable;
+  sleep["start"] = application::sleep::start;
+  sleep["end"] = application::sleep::end;
+  sleep["active"] = _sleep.inTimeFrame();
   JsonObject colour = display["colour"].to<JsonObject>();
   colour["r"] = application::clock::colour_r;
   colour["g"] = application::clock::colour_g;
@@ -575,6 +606,40 @@ void SystemController::fillState(JsonObject state) {
   update["installing"] = _ota.installing() || _ota.installRequested();
   update["progress"] = _ota.progress();
   update["auto"] = update::ota::auto_install;
+}
+
+/**
+ * Function used to turn the matrix off and on according to the sleep
+ * schedule. Only the matrix sleeps, the network stays connected so the
+ * device can still be controlled, e.g. using MQTT.
+ */
+void SystemController::updateSleep() {
+  int16_t minutes = -1;
+  // Without a known time the schedule is inactive
+  if (_clock && _clock->synced()) {
+    time_t now = time(nullptr);
+    struct tm local;
+    localtime_r(&now, &local);
+    minutes = local.tm_hour * 60 + local.tm_min;
+  }
+  using Action = application::sleep::Schedule::Action;
+  Action action = _sleep.update(minutes, display::matrix::Matrix::isOn());
+  if (action == Action::NONE) return;
+  bool on = action == Action::WAKE;
+  Serial.printf(on ? "Sleep: Waking up, turned the matrix on\r\n"
+                   : "Sleep: Turned the matrix off until %s\r\n",
+                application::sleep::end.c_str());
+  display::matrix::Matrix::setPower(on);
+  if (_mqtt) _mqtt->publishLightState();
+}
+
+/**
+ * Function used to turn the matrix on or off on request, which takes
+ * precedence over the sleep schedule until its time frame starts or ends
+ */
+void SystemController::setPowerManually(bool on) {
+  _sleep.manualPowerChange();
+  display::matrix::Matrix::setPower(on);
 }
 
 /**
@@ -672,6 +737,10 @@ void SystemController::applicationLoop() {
  * Function used for running the system parts of the device
  */
 void SystemController::systemLoop() {
+  if (millis() - _sleep_checked_at >= SLEEP_CHECK_INTERVAL_MS) {
+    _sleep_checked_at = millis();
+    updateSleep();
+  }
   if (_cli) _cli->loop();
   if (_wifi) _wifi->loop();
   if (_mqtt) _mqtt->loop();

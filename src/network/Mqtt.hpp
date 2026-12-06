@@ -128,6 +128,15 @@ struct UpdateState {
 };
 
 /**
+ * Sleep schedule as exposed to Home Assistant, times as "HH:MM"
+ */
+struct SleepState {
+  bool enable;
+  std::string start;
+  std::string end;
+};
+
+/**
  * Functions used to connect the MQTT component to the rest of the system
  */
 struct Handlers {
@@ -148,6 +157,10 @@ struct Handlers {
   // Only set if a real time clock is connected. The temperature is NAN
   // while the RTC provides no readings.
   std::function<float()> get_rtc_temperature;
+  std::function<SleepState()> get_sleep;
+  std::function<void(bool enable)> on_sleep_enable;
+  // Returns false if the time is invalid
+  std::function<bool(bool start, const std::string& time)> on_sleep_time;
 };
 
 /**
@@ -195,6 +208,12 @@ class Mqtt {
   std::string _time_source_state_topic;
   std::string _rtc_temperature_state_topic;
   std::string _rtc_availability_topic;
+  std::string _sleep_enable_state_topic;
+  std::string _sleep_enable_command_topic;
+  std::string _sleep_start_state_topic;
+  std::string _sleep_start_command_topic;
+  std::string _sleep_end_state_topic;
+  std::string _sleep_end_command_topic;
   // Last published illuminance, negative if published as unavailable
   float _published_lux = -1;
   uint32_t _published_lux_at = 0;
@@ -206,6 +225,7 @@ class Mqtt {
   void publishDiscovery();
   void publishLightSensorDiscovery(const std::string& prefix);
   void publishClockDiscovery(const std::string& prefix);
+  void publishSleepDiscovery(const std::string& prefix);
   void onMessage(char* topic, uint8_t* payload, size_t length);
   void onLightCommand(uint8_t* payload, size_t length);
 
@@ -220,6 +240,7 @@ class Mqtt {
   void publishAutoBrightnessState();
   void publishTimeSource();
   void publishRtcTemperature();
+  void publishSleepState();
   bool connected();
   // Whether the broker is verified using ca.crt instead of the public CAs
   bool ownCa() const;

@@ -149,6 +149,7 @@ summary { padding: 12px 16px; cursor: pointer; font-weight: 600; text-transform:
         <input type="color" id="colour"></div>
       <div class="row"><label for="gif-random">Random GIF order</label>
         <span class="switch"><input type="checkbox" id="gif-random"><span></span></span></div>
+      <div class="row"><label>Sleep schedule</label><span id="sleep-info"></span></div>
     </div>
     <div class="card"><h2>Time</h2><dl id="s-time"></dl></div>
     <div class="card"><h2>Network</h2><dl id="s-network"></dl></div>
@@ -342,6 +343,9 @@ function render(s) {
     $("colour").value = hex(s.display.colour);
     $("gif-random").checked = s.sd.random;
   }
+  const sleep = s.display.sleep;
+  $("sleep-info").textContent = !sleep.enable ? "Off"
+    : `${sleep.start} – ${sleep.end}` + (sleep.active ? " · sleeping" : "");
 
   fill("s-time", [
     ["Local time", s.time.synced ? s.time.local : "Not synced", s.time.synced ? "ok" : "warn"],

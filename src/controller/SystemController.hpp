@@ -17,6 +17,7 @@
 #pragma once
 
 #include "application/Clock.hpp"
+#include "application/Sleep.hpp"
 #include "bus/I2c.hpp"
 #include "cli/Cli.hpp"
 #include "controller/Action.hpp"
@@ -40,6 +41,8 @@ constexpr uint32_t SAVE_DELAY_MS = 5000;
 constexpr uint32_t INDEX_PROGRESS_STEP = 10;
 // Time notices, e.g. a missing SD card, are shown on boot
 constexpr uint32_t NOTICE_MS = 3000;
+// Interval of checking the sleep schedule
+constexpr uint32_t SLEEP_CHECK_INTERVAL_MS = 1000;
 // Delay before restarting, so pending responses and messages get out
 constexpr uint32_t RESTART_DELAY_MS = 1000;
 
@@ -64,6 +67,8 @@ class SystemController {
   uint32_t _config_changed_at = 0;
   bool _restart_requested = false;
   uint32_t _restart_requested_at = 0;
+  application::sleep::Schedule _sleep;
+  uint32_t _sleep_checked_at = 0;
 
   bool displayGif(const String& filename);
   void wait(uint32_t ms);
@@ -77,6 +82,8 @@ class SystemController {
   void printDeviceInfo();
   void fillState(JsonObject state);
   void requestRestart();
+  void updateSleep();
+  void setPowerManually(bool on);
   void setupMqtt();
   void setupCli();
   void setupWeb();

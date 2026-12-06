@@ -19,11 +19,12 @@
 #include <cstring>
 
 #include "application/Clock.hpp"
+#include "application/Sleep.hpp"
 #include "bus/I2c.hpp"
 #include "display/Matrix.hpp"
-#include "network/Mqtt.hpp"
 #include "network/Auth.hpp"
 #include "network/Certificate.hpp"
+#include "network/Mqtt.hpp"
 #include "network/Wifi.hpp"
 #include "rtc/Ds3231.hpp"
 #include "sensor/LightSensor.hpp"
@@ -33,6 +34,7 @@
 namespace storage::settings {
 
 namespace clock = application::clock;
+namespace sleep = application::sleep;
 namespace i2c = bus::i2c;
 namespace matrix = display::matrix;
 namespace mqtt = network::mqtt;
@@ -58,6 +60,9 @@ Setting all[] = {
   {"application/clock/ntp/timezone", &clock::ntp_timezone, 0, 63, NONE, "POSIX timezone, e.g. CET-1CEST,M3.5.0,M10.5.0/3"},
   {"application/clock/ntp/interval", &clock::ntp_interval, 1, 1440, REBOOT, "Minutes between two NTP syncs"},
   {"application/gif/random", &sd::play_random, 0, 1, NONE, "Play the GIFs in random order"},
+  {"application/sleep/enable", &sleep::enable, 0, 1, NONE, "Turn the matrix off between start and end, it stays reachable via MQTT and the web interface"},
+  {"application/sleep/start", &sleep::start, sleep::TIME_LENGTH, sleep::TIME_LENGTH, NONE, "Local time the matrix turns off, e.g. 22:00", nullptr, nullptr, &sleep::validTime},
+  {"application/sleep/end", &sleep::end, sleep::TIME_LENGTH, sleep::TIME_LENGTH, NONE, "Local time the matrix turns on again, e.g. 07:00", nullptr, nullptr, &sleep::validTime},
 
   // Bus configuration
   {"bus/i2c/pins/sda", &i2c::pins_sda, 0, PIN_MAX, REBOOT, "SDA pin of the STEMMA QT / Qwiic port"},
@@ -191,6 +196,7 @@ bool Setting::parse(const std::string& input, std::string& error) {
       error = "Invalid length, allowed is " + range();
       return false;
     }
+    if (validate && !result.empty() && !validate(result, error)) return false;
     **text = result;
     return true;
   }

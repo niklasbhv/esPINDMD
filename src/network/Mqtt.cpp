@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "application/Sleep.hpp"
 #include "storage/DeviceKey.hpp"
 #include "storage/Sd.hpp"
 #include "update/Version.hpp"
@@ -199,6 +200,12 @@ void Mqtt::begin() {
   _time_source_state_topic = base + "/clock/source";
   _rtc_temperature_state_topic = base + "/rtc/temperature";
   _rtc_availability_topic = base + "/rtc/availability";
+  _sleep_enable_state_topic = base + "/sleep/enable/state";
+  _sleep_enable_command_topic = base + "/sleep/enable/set";
+  _sleep_start_state_topic = base + "/sleep/start/state";
+  _sleep_start_command_topic = base + "/sleep/start/set";
+  _sleep_end_state_topic = base + "/sleep/end/state";
+  _sleep_end_command_topic = base + "/sleep/end/set";
 
   if (tls) {
     _tls_error = !setupTls();
@@ -266,6 +273,11 @@ bool Mqtt::connect() {
   if (_handlers.get_illuminance) {
     _mqtt_client.subscribe(_auto_brightness_command_topic.c_str());
   }
+  if (_handlers.get_sleep) {
+    _mqtt_client.subscribe(_sleep_enable_command_topic.c_str());
+    _mqtt_client.subscribe(_sleep_start_command_topic.c_str());
+    _mqtt_client.subscribe(_sleep_end_command_topic.c_str());
+  }
   publishLightState();
   publishUpdateState();
   publishGifOrderState();
@@ -273,6 +285,7 @@ bool Mqtt::connect() {
   publishAutoBrightnessState();
   publishTimeSource();
   publishRtcTemperature();
+  publishSleepState();
   return true;
 }
 
@@ -382,6 +395,67 @@ void Mqtt::publishDiscovery() {
 
   publishLightSensorDiscovery(prefix);
   publishClockDiscovery(prefix);
+  publishSleepDiscovery(prefix);
+}
+
+/**
+ * Function used to publish the discovery of the sleep schedule, a switch
+ * and the start and end time as text entities validated by Home Assistant
+ */
+void Mqtt::publishSleepDiscovery(const std::string& prefix) {
+  if (!_handlers.get_sleep) return;
+  std::string payload;
+  JsonDocument schedule;
+  addDevice(schedule);
+  schedule["name"] = "Sleep schedule";
+  schedule["unique_id"] = _node_id + "_sleep_enable";
+  schedule["entity_category"] = "config";
+  schedule["icon"] = "mdi:sleep";
+  schedule["availability_topic"] = _availability_topic;
+  schedule["state_topic"] = _sleep_enable_state_topic;
+  schedule["command_topic"] = _sleep_enable_command_topic;
+  serializeJson(schedule, payload);
+  if (!_mqtt_client.publish(
+          (prefix + "/switch/" + _node_id + "/sleep_enable/config").c_str(),
+          payload.c_str(), true)) {
+    Serial.println("MQTT: Failed to publish sleep schedule discovery!");
+  }
+
+  struct TimeEntity {
+    const char* key;
+    const char* name;
+    const char* icon;
+    const std::string& state_topic;
+    const std::string& command_topic;
+  };
+  const TimeEntity entities[] = {
+      {"sleep_start", "Sleep start", "mdi:clock-start",
+       _sleep_start_state_topic, _sleep_start_command_topic},
+      {"sleep_end", "Sleep end", "mdi:clock-end", _sleep_end_state_topic,
+       _sleep_end_command_topic},
+  };
+  for (const TimeEntity& entity : entities) {
+    JsonDocument text;
+    addDevice(text);
+    text["name"] = entity.name;
+    text["unique_id"] = _node_id + "_" + entity.key;
+    text["entity_category"] = "config";
+    text["icon"] = entity.icon;
+    text["availability_topic"] = _availability_topic;
+    text["state_topic"] = entity.state_topic;
+    text["command_topic"] = entity.command_topic;
+    text["min"] = application::sleep::TIME_LENGTH;
+    text["max"] = application::sleep::TIME_LENGTH;
+    text["pattern"] = application::sleep::TIME_PATTERN;
+    payload.clear();
+    serializeJson(text, payload);
+    if (!_mqtt_client.publish(
+            (prefix + "/text/" + _node_id + "/" + entity.key + "/config")
+                .c_str(),
+            payload.c_str(), true)) {
+      Serial.printf("MQTT: Failed to publish %s discovery!\r\n", entity.name);
+    }
+  }
 }
 
 /**
@@ -541,6 +615,16 @@ void Mqtt::publishUpdateState() {
 /**
  * Function used to publish the current order of the GIFs
  */
+void Mqtt::publishSleepState() {
+  if (!_mqtt_client.connected() || !_handlers.get_sleep) return;
+  SleepState state = _handlers.get_sleep();
+  _mqtt_client.publish(_sleep_enable_state_topic.c_str(),
+                       state.enable ? "ON" : "OFF", true);
+  _mqtt_client.publish(_sleep_start_state_topic.c_str(), state.start.c_str(),
+                       true);
+  _mqtt_client.publish(_sleep_end_state_topic.c_str(), state.end.c_str(), true);
+}
+
 void Mqtt::publishGifOrderState() {
   if (!_mqtt_client.connected()) return;
   const char* state =
@@ -643,6 +727,21 @@ void Mqtt::onMessage(char* topic, uint8_t* payload, size_t length) {
       _handlers.on_auto_brightness(state == "ON");
     }
     publishAutoBrightnessState();
+  } else if (_sleep_enable_command_topic == topic &&
+             _handlers.on_sleep_enable) {
+    std::string state(reinterpret_cast<char*>(payload), length);
+    if (state == "ON" || state == "OFF")
+      _handlers.on_sleep_enable(state == "ON");
+    publishSleepState();
+  } else if ((_sleep_start_command_topic == topic ||
+              _sleep_end_command_topic == topic) &&
+             _handlers.on_sleep_time) {
+    std::string time(reinterpret_cast<char*>(payload), length);
+    if (!_handlers.on_sleep_time(_sleep_start_command_topic == topic, time)) {
+      Serial.printf("MQTT: Invalid sleep time: %s\r\n", time.c_str());
+    }
+    // Confirm the state, this also resets an invalid input
+    publishSleepState();
   }
 }
 
