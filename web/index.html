@@ -76,6 +76,9 @@ button:disabled { opacity: .5; cursor: default; }
 .switch input:checked + span { background: var(--primary); }
 .switch input:checked + span::before { background: var(--primary-text); }
 .switch input:checked + span::before { transform: translateX(18px); }
+/* Keeps the switch at its size, rows stretch their labels */
+.row label.switch { flex: none; }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 progress { width: 100%; accent-color: var(--accent); }
 .hidden { display: none !important; }
 details { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
@@ -140,15 +143,15 @@ summary { padding: 12px 16px; cursor: pointer; font-weight: 600; text-transform:
     <div class="card">
       <h2>Display</h2>
       <div class="row"><label for="power">Power</label>
-        <span class="switch"><input type="checkbox" id="power"><span></span></span></div>
+        <label class="switch"><input type="checkbox" id="power"><span></span></label></div>
       <div class="row"><label for="brightness">Brightness</label>
         <input type="range" id="brightness" min="0" max="255"></div>
       <div class="row"><label for="auto-brightness">Auto brightness</label>
-        <span class="switch"><input type="checkbox" id="auto-brightness"><span></span></span></div>
+        <label class="switch"><input type="checkbox" id="auto-brightness"><span></span></label></div>
       <div class="row"><label for="colour">Colour</label>
         <input type="color" id="colour"></div>
       <div class="row"><label for="gif-random">Random GIF order</label>
-        <span class="switch"><input type="checkbox" id="gif-random"><span></span></span></div>
+        <label class="switch"><input type="checkbox" id="gif-random"><span></span></label></div>
       <div class="row"><label>Sleep schedule</label><span id="sleep-info"></span></div>
     </div>
     <div class="card"><h2>Time</h2><dl id="s-time"></dl></div>
@@ -510,19 +513,18 @@ function settingRow(s) {
   if (s.reboot) name.append(el("span", { className: "tag", textContent: "reboot" }));
   let input;
   if (s.type === "bool") {
-    input = el("input", { type: "checkbox", checked: s.value });
-    input.onchange = () => {
+    const checkbox = el("input", { type: "checkbox", checked: s.value });
+    checkbox.onchange = () => {
       // Turning it on needs confirming, the device is unreachable while sleeping
       const warning = CONFIRM_ENABLE[s.path];
-      if (warning && input.checked && !s.value && !confirm(warning)) {
-        input.checked = false;
+      if (warning && checkbox.checked && !s.value && !confirm(warning)) {
+        checkbox.checked = false;
         return;
       }
-      track(s, row, input.checked, input.checked !== s.value);
+      track(s, row, checkbox.checked, checkbox.checked !== s.value);
     };
-    const wrap = el("span", { className: "switch" }, [input, el("span")]);
-    wrap.onclick = (e) => { if (e.target !== input) { input.checked = !input.checked; input.onchange(); } };
-    input = el("div", {}, wrap);
+    // The label toggles the checkbox wherever the switch is clicked
+    input = el("div", {}, el("label", { className: "switch" }, [checkbox, el("span")]));
   } else if (s.type === "number") {
     input = el("input", { type: "number", min: s.min, max: s.max, value: s.value });
     input.oninput = () => track(s, row, Number(input.value), input.value !== "" && Number(input.value) !== s.value);

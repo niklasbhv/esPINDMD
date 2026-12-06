@@ -76,6 +76,12 @@ void setSecurityHeaders(httpd_req_t* req) {
 }
 
 esp_err_t sendJson(httpd_req_t* req, int code, const std::string& json) {
+  // Failed requests are logged, as the page only shows them briefly
+  if (code >= 400) {
+    Serial.printf("Web: %s %s failed with %d: %s\r\n",
+                  req->method == HTTP_POST ? "POST" : "GET", req->uri, code,
+                  json.c_str());
+  }
   setSecurityHeaders(req);
   httpd_resp_set_status(req, statusLine(code));
   httpd_resp_set_type(req, "application/json");
