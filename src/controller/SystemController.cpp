@@ -60,18 +60,10 @@ void SystemController::begin() {
   network::wifi::PortalCallbacks callbacks;
   // Show how to reach the setup portal while it is open
   callbacks.on_open = [this]() { showPortalScreen(); };
-  callbacks.on_close = [this](bool connected) {
-    if (!connected) {
-      display::matrix::Matrix::clearScreen();
-      return;
-    }
-    // Keep the credentials entered in the portal. The portal also left the
-    // plain password in the storage of the Wi-Fi driver, which is replaced
-    // by the derived key on boot, so the device reboots right away.
-    storage::configuration::Configuration::save();
-    display::matrix::Matrix::printLines({"Wi-Fi connected", "Rebooting..."});
-    Serial.println("SystemController: Rebooting to secure the Wi-Fi password");
-    requestRestart();
+  callbacks.on_close = [](bool connected) {
+    // Keep the credentials entered in the portal
+    if (connected) storage::configuration::Configuration::save();
+    display::matrix::Matrix::clearScreen();
   };
   _wifi = std::make_unique<network::wifi::Wifi>(std::move(callbacks));
   _wifi->begin();

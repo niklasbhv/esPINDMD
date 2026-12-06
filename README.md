@@ -113,10 +113,10 @@ Passwords are never written back to the `config.json`. A password set in the fil
 | Setting | Stored as |
 |---|---|
 | `network/web/password` | Salted PBKDF2-HMAC-SHA256 hash, see [Login](#login) |
-| `network/wifi/password` | WPA2 key derived from the password and the SSID (PBKDF2-HMAC-SHA1 as defined by WPA2). It is all the network needs, but does not reveal the password itself. `""` connects to an open network. |
-| `network/mqtt/credentials/password` | The password itself, as the broker needs it. It is only kept in the internal flash, never on the SD card. |
+| `network/wifi/password` | The password itself, only in the internal flash. `""` connects to an open network. |
+| `network/mqtt/credentials/password` | The password itself, only in the internal flash. |
 
-The SSID (`network/wifi/ssid`) stays readable, as it is the salt of the Wi-Fi key. As the key only works for this SSID, changing the SSID requires setting the password again, the log reminds of it. A password entered in the Wi-Fi setup portal is processed the same way, the esPINDMD reboots once after the setup to remove it from the storage of the Wi-Fi driver as well. Networks only allowing WPA3 need the password itself and are not supported, networks offering WPA2 and WPA3 are joined using WPA2.
+The Wi-Fi and MQTT passwords can't be hashed, as the device has to present them itself. In particular, WPA3, which most current routers use alongside WPA2, needs the Wi-Fi password itself, so it can't be replaced by the WPA2 key derived from it either. Both are only kept in the internal flash and never written to the SD card, the same applies to a Wi-Fi password entered in the setup portal. The SSID (`network/wifi/ssid`) stays readable in the configuration file.
 
 The configuration can also be changed using the menu on the serial console (115200 baud), e.g. using `pio device monitor`. Press Enter to open the menu, its structure follows the structure of the configuration file:
 
