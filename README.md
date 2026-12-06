@@ -48,11 +48,13 @@ The matrix can be turned off at night. With `application/sleep/enable` set to `o
 
 Only the matrix sleeps, the esPINDMD stays connected to the network. It can still be controlled using MQTT and the web interface, the light in Home Assistant shows the matrix as off while sleeping. Turning the matrix on during the time frame keeps it on until the next time frame starts, and a matrix that was already turned off before the time frame stays off afterwards. The schedule is inactive until the time is known, e.g. after the first NTP sync or from the real time clock.
 
+The matrix is always on after powering on or rebooting, also within the time frame. The schedule takes over again when the next time frame starts, so power cycling always brings the device back.
+
 With MQTT enabled, the schedule shows up in Home Assistant as the `Sleep schedule` switch and the `Sleep start` and `Sleep end` text entities.
 
 ### Deep sleep
 
-Setting `application/sleep/deep` to `on` puts the whole esPINDMD into deep sleep during the time frame instead of only turning the matrix off. **While sleeping, the device is unreachable**: the web interface, MQTT and Home Assistant can't reach or control it, Home Assistant shows it as unavailable. The web interface asks for confirmation before enabling it. To wake the device up early, disconnect and reconnect its power, it then stays awake until the next time frame starts. Any other boot within the time frame, e.g. after an update, also stays awake.
+Setting `application/sleep/deep` to `on` puts the whole esPINDMD into deep sleep during the time frame instead of only turning the matrix off. **While sleeping, the device is unreachable**: the web interface, MQTT and Home Assistant can't reach or control it, Home Assistant shows it as unavailable. The web interface asks for confirmation before enabling it. To wake the device up early, disconnect and reconnect its power, it then stays awake until the next time frame starts, like after any other boot.
 
 Deep sleep needs a DS3231 real time clock, without one the schedule only turns the matrix off and the log says so. The timer of the deep sleep runs on an inaccurate internal oscillator, so the esPINDMD wakes up a little early, checks the time using the RTC without turning the matrix on and sleeps again for the rest of the time frame. Before sleeping, `Deep sleep until HH:MM` is shown on the matrix for a moment, and the output of the matrix is held off while sleeping. Whether the panel itself still draws power depends on its power supply, deep sleep only turns off the ESP32 and the LEDs.
 

@@ -35,9 +35,10 @@ void SystemController::begin() {
     bus::i2c::I2c::end();
     return ok;
   });
-  // Any other boot within the time frame, e.g. after power cycling, stays
-  // awake until the next one
-  if (application::sleep::deep) _sleep.skipCurrentTimeFrame();
+  // The matrix is on after powering on or any other boot, also within the
+  // time frame of the sleep schedule. The schedule takes over from the next
+  // time frame on, so power cycling always brings the device back.
+  _sleep.skipCurrentTimeFrame();
 
   Serial.println("SystemController: Initializing the hardware components...");
   // A config.json on the SD card overrides the stored configuration

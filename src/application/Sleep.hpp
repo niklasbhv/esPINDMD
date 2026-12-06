@@ -69,8 +69,8 @@ class Schedule {
   // precedence until the time frame starts or ends the next time
   void manualPowerChange();
   // Does not sleep if the device is within the time frame once the time is
-  // known, only from the next time frame on. Used after booting with deep
-  // sleep enabled, so power cycling the device wakes it up.
+  // known, only from the next time frame on. Used after booting, so the
+  // matrix is on after powering on and power cycling wakes the device up.
   void skipCurrentTimeFrame();
   // Whether the current time is within the time frame of an enabled
   // schedule

@@ -96,7 +96,7 @@
         },
         "sleep": {
           "label": "Sleep",
-          "description": "Sleep schedule of the matrix. Between start and end, local time, the matrix is turned off. The device stays connected and can be controlled, e.g. turning the matrix on manually keeps it on until the next time frame starts. Inactive while the time is unknown.",
+          "description": "Sleep schedule of the matrix. Between start and end, local time, the matrix is turned off. The device stays connected and can be controlled, e.g. turning the matrix on manually keeps it on until the next time frame starts. The matrix is on after powering on, the schedule takes over from the next time frame on. Inactive while the time is unknown.",
           "sdfProperty": {
             "enabled": {
               "label": "Enabled",
