@@ -19,6 +19,7 @@
 #include <ArduinoJson.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 
 #include <functional>
 #include <optional>
@@ -32,6 +33,27 @@ inline uint16_t port = 1883;
 inline std::string username = "";
 inline std::string password = "";
 inline std::string client_id = "";
+// Connect using TLS (MQTTS)
+inline bool tls = false;
+
+// Certificates for TLS on the SD card, the directory is created on boot.
+// With ca.crt, the broker has to present a certificate issued by this CA,
+// e.g. for brokers using an own CA. Without it, the public CAs built into
+// the firmware are used. client.crt and client.key are optional and
+// authenticate the device to the broker. client.key is encrypted with the
+// device key on boot and replaced by client.key.enc.
+constexpr const char* CERTIFICATE_DIRECTORY = "/certs/mqtt";
+constexpr const char* CA_CERTIFICATE_PATH = "/certs/mqtt/ca.crt";
+constexpr const char* CLIENT_CERTIFICATE_PATH = "/certs/mqtt/client.crt";
+constexpr const char* CLIENT_KEY_PATH = "/certs/mqtt/client.key";
+constexpr const char* CLIENT_SEALED_KEY_PATH = "/certs/mqtt/client.key.enc";
+constexpr const char* CERTIFICATE_README_PATH = "/certs/mqtt/README.txt";
+constexpr size_t MAX_CERTIFICATE_FILE_SIZE = 16384;
+// The default of 120s would block the device for that long if the broker
+// stalls the handshake
+constexpr uint32_t TLS_HANDSHAKE_TIMEOUT_S = 10;
+constexpr uint16_t DEFAULT_PORT = 1883;
+constexpr uint16_t DEFAULT_TLS_PORT = 8883;
 
 // Home Assistant discovery prefix
 constexpr const char* DISCOVERY_PREFIX = "homeassistant";
@@ -131,8 +153,18 @@ struct Handlers {
  */
 class Mqtt {
  private:
-  WiFiClient _wifi_client;
+  WiFiClient _plain_client;
+  WiFiClientSecure _secure_client;
   PubSubClient _mqtt_client;
+  // PEM of the certificates, the TLS client only keeps pointers to them
+  std::string _ca_pem;
+  std::string _client_certificate_pem;
+  std::string _client_key_pem;
+  bool _own_ca = false;
+  bool _client_certificate = false;
+  // TLS is enabled but the certificates are unusable, no connection is
+  // made instead of falling back to an unencrypted one
+  bool _tls_error = false;
   Handlers _handlers;
   uint32_t _last_reconnect_attempt = 0;
   uint32_t _reconnect_interval = RECONNECT_INTERVAL_MS;
@@ -161,6 +193,7 @@ class Mqtt {
   bool _published_lux_once = false;
 
   bool connect();
+  bool setupTls();
   void addDevice(JsonDocument& doc);
   void publishDiscovery();
   void publishLightSensorDiscovery(const std::string& prefix);
@@ -180,6 +213,11 @@ class Mqtt {
   void publishTimeSource();
   void publishRtcTemperature();
   bool connected();
+  // Whether the broker is verified using ca.crt instead of the public CAs
+  bool ownCa() const;
+  bool clientCertificate() const;
+  // TLS is enabled but the certificates could not be used
+  bool tlsError() const;
 };
 
 }  // namespace network::mqtt

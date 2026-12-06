@@ -40,7 +40,27 @@ The esPINDMD can be set up in two ways, which can also be combined:
 - **Wi-Fi setup portal**: Without a configured network, the esPINDMD opens the Wi-Fi network `esPINDMD-xxxxxx` for 180 seconds, where `xxxxxx` is the end of its MAC address. The password is generated randomly on every boot and shown on the matrix as well as on the serial console. Connect to it and open `http://192.168.4.1` to select a network.
 - **Serial console**: The menu described below is available a few seconds after powering on, also while the setup portal is open. This includes the Wi-Fi credentials (`network/wifi`) as well as the pins of the matrix and the SD card.
 
-GIFs are played from the `gif` directory of the SD card, including all sub directories. The esPINDMD keeps an index of all GIFs (`.gifindex` in the root of the SD card), which is rebuilt on boot whenever the `gif` directory changed and is used to play them in random order. Setting `application/gif/random` to `off` plays them in the order of the index instead, with MQTT enabled this can also be changed using the `GIF order` select in Home Assistant. Without a SD card, the esPINDMD runs as a clock only.
+GIFs are played from the `gif` directory of the SD card, including all sub directories. The directory is created on boot if it is missing. The esPINDMD keeps an index of all GIFs (`.gifindex` in the root of the SD card), which is rebuilt on boot whenever the `gif` directory changed and is used to play them in random order. Setting `application/gif/random` to `off` plays them in the order of the index instead, with MQTT enabled this can also be changed using the `GIF order` select in Home Assistant. Without a SD card, the esPINDMD runs as a clock only.
+
+## MQTT over TLS
+
+MQTT connects unencrypted by default. Setting `network/mqtt/tls` to `on` connects using TLS (MQTTS) instead, brokers usually expect it on port `8883` (`network/mqtt/port`). With TLS enabled, the device never falls back to an unencrypted connection. If the certificates can't be used, it doesn't connect at all and the log and the web interface show the error.
+
+The broker is always verified. On boot, the esPINDMD creates the directory `certs/mqtt` on the SD card, with a `README.txt` describing these files in PEM format:
+
+| File | Purpose |
+|---|---|
+| `ca.crt` | Optional. CA that issued the certificate of the broker, e.g. an own CA of a self-hosted broker. Without it, the broker has to use a certificate of a public CA, which are built into the firmware. |
+| `client.crt` + `client.key` | Optional, only together. Certificate and unencrypted private key the device authenticates itself with at the broker (mutual TLS), instead of or in addition to the username and password. |
+| `client.key.enc` | Created by the device, see below. |
+
+The private key doesn't stay unencrypted on the card. On boot, the esPINDMD encrypts `client.key` using AES-256-GCM with a random key that is generated on the device and only kept in its internal flash. It saves the result as `client.key.enc`, checks that it can decrypt it, and only then overwrites `client.key` with zeros and deletes it. From then on, the card alone does not reveal the key, and the encrypted file only works on this device. Keep a copy of the key elsewhere, e.g. to set up another device.
+
+- To replace the key, place the new `client.key` next to the old `client.key.enc`. An unencrypted key always takes precedence and replaces the encrypted one.
+- If the device can't decrypt `client.key.enc`, e.g. after erasing its flash or when the card comes from another device, MQTT does not connect and the log asks for the unencrypted key again.
+- Someone who reads out the internal flash of the device in addition to the card can still decrypt the key, as the flash itself is not encrypted. The card may also keep old copies of the deleted file in blocks it remapped for wear leveling. To be safe, put the unencrypted key on a new or fully erased card.
+
+The certificate of the broker has to contain the hostname or IP address set in `network/mqtt/server`. The files are read on boot, so changes take effect after a reboot. The firmware does not check the expiry dates of certificates.
 
 ## Web interface
 

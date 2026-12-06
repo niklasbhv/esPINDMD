@@ -353,6 +353,9 @@ function render(s) {
     s.wifi.connected && ["IP", s.wifi.ip],
     ["MQTT", !s.mqtt.enabled ? "Disabled" : s.mqtt.connected ? "Connected" : "Disconnected",
       !s.mqtt.enabled ? "" : s.mqtt.connected ? "ok" : "bad"],
+    s.mqtt.enabled && (!s.mqtt.tls ? ["MQTT security", "Unencrypted", "warn"]
+      : s.mqtt.tls_error ? ["MQTT security", "Certificate error, see log", "bad"]
+      : ["MQTT security", "TLS, " + (s.mqtt.own_ca ? "own CA" : "public CAs") + (s.mqtt.client_certificate ? ", client certificate" : ""), "ok"]),
   ]);
   const light = !s.light.connected ? ["Not connected", ""] : !s.light.responding ? ["Not responding", "bad"]
     : [s.light.lux.toFixed(1) + " lx", "ok"];

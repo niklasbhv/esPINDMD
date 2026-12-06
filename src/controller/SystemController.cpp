@@ -34,6 +34,7 @@ void SystemController::begin() {
   // A config.json on the SD card overrides the stored configuration
   _sd = std::make_unique<storage::sd::Sd>();
   if (_sd->begin()) {
+    createSdStructure();
     storage::configuration::Configuration::importFromSd();
     // The imported file may contain the pins that just failed, store the
     // working ones instead so the configuration fixes itself
@@ -91,6 +92,33 @@ void SystemController::begin() {
   if (!_sd->available() && !_wifi->portalActive()) {
     display::matrix::Matrix::printLines({"No SD card", "Clock only"});
     delay(NOTICE_MS);
+  }
+}
+
+/**
+ * Function used to create the directories the device uses on the SD card,
+ * so the places for the GIFs and the certificates are easy to find
+ */
+void SystemController::createSdStructure() {
+  storage::sd::Sd::createDirectory(storage::sd::GIF_ROOT_PATH);
+  if (storage::sd::Sd::createDirectory(network::mqtt::CERTIFICATE_DIRECTORY)) {
+    storage::sd::Sd::writeFileIfMissing(
+        network::mqtt::CERTIFICATE_README_PATH,
+        "Certificates for MQTT over TLS (network/mqtt/tls), all in PEM "
+        "format.\r\n"
+        "\r\n"
+        "ca.crt      Optional. CA that issued the certificate of the "
+        "broker,\r\n"
+        "            e.g. an own CA. Without it, the public CAs built into\r\n"
+        "            the firmware are used.\r\n"
+        "client.crt  Optional, together with client.key. Certificate the\r\n"
+        "            device authenticates itself with at the broker.\r\n"
+        "client.key  Unencrypted private key of client.crt. It is encrypted\r\n"
+        "            on boot with a key only this device has, saved as\r\n"
+        "            client.key.enc and the unencrypted file is deleted.\r\n"
+        "            Keep a copy elsewhere, e.g. for other devices.\r\n"
+        "\r\n"
+        "The files are read on boot, reboot after changing them.\r\n");
   }
 }
 
@@ -529,6 +557,12 @@ void SystemController::fillState(JsonObject state) {
   JsonObject mqtt = state["mqtt"].to<JsonObject>();
   mqtt["enabled"] = network::mqtt::enable;
   mqtt["connected"] = _mqtt && _mqtt->connected();
+  mqtt["tls"] = network::mqtt::tls;
+  if (_mqtt && network::mqtt::tls) {
+    mqtt["own_ca"] = _mqtt->ownCa();
+    mqtt["client_certificate"] = _mqtt->clientCertificate();
+    mqtt["tls_error"] = _mqtt->tlsError();
+  }
 
   JsonObject update = state["update"].to<JsonObject>();
   update["installed"] = update::ota::Ota::installedVersion();

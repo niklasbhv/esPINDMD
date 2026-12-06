@@ -16,11 +16,142 @@
 
 #include "Mqtt.hpp"
 
+#include <mbedtls/pk.h>
+#include <mbedtls/x509_crt.h>
+
+#include <algorithm>
 #include <cmath>
 
+#include "storage/DeviceKey.hpp"
+#include "storage/Sd.hpp"
 #include "update/Version.hpp"
 
+// Root certificate bundle shipped with the framework, shared with the OTA
+// updates, so verifying public CAs needs no additional flash
+extern const uint8_t x509_crt_bundle_start[] asm(
+    "_binary_x509_crt_bundle_start");
+extern const uint8_t x509_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
+
 namespace network::mqtt {
+
+namespace {
+
+bool validCertificate(const std::string& pem) {
+  mbedtls_x509_crt crt;
+  mbedtls_x509_crt_init(&crt);
+  bool ok = mbedtls_x509_crt_parse(
+                &crt, reinterpret_cast<const unsigned char*>(pem.c_str()),
+                pem.length() + 1) == 0;
+  mbedtls_x509_crt_free(&crt);
+  return ok;
+}
+
+/**
+ * Function used to check that the private key belongs to the certificate
+ */
+bool validKeyPair(const std::string& certificate_pem,
+                  const std::string& key_pem) {
+  mbedtls_x509_crt crt;
+  mbedtls_x509_crt_init(&crt);
+  mbedtls_pk_context key;
+  mbedtls_pk_init(&key);
+  bool ok =
+      mbedtls_x509_crt_parse(
+          &crt, reinterpret_cast<const unsigned char*>(certificate_pem.c_str()),
+          certificate_pem.length() + 1) == 0 &&
+      mbedtls_pk_parse_key(
+          &key, reinterpret_cast<const unsigned char*>(key_pem.c_str()),
+          key_pem.length() + 1, nullptr, 0) == 0 &&
+      mbedtls_pk_check_pair(&crt.pk, &key) == 0;
+  mbedtls_pk_free(&key);
+  mbedtls_x509_crt_free(&crt);
+  return ok;
+}
+
+/**
+ * Function used to read a certificate file from the SD card
+ *
+ * @return false if the file exists but can't be used
+ */
+bool readCertificateFile(const char* path, std::string& pem, bool& found,
+                         size_t max_size = MAX_CERTIFICATE_FILE_SIZE) {
+  found = storage::sd::Sd::available() && storage::sd::Sd::exists(path);
+  if (!found) return true;
+  if (!storage::sd::Sd::readFile(path, pem, max_size)) {
+    Serial.printf("MQTT: Failed to read %s, at most %u bytes are supported\r\n",
+                  path, static_cast<unsigned>(max_size));
+    return false;
+  }
+  return true;
+}
+
+void wipe(std::string& text) {
+  std::fill(text.begin(), text.end(), '\0');
+  text.clear();
+}
+
+/**
+ * Function used to replace the unencrypted client key on the SD card with
+ * one encrypted using the device key. The unencrypted key is only removed
+ * after reading back and decrypting the encrypted one succeeded.
+ */
+void sealClientKey(const std::string& key_pem) {
+  using storage::device_key::DeviceKey;
+  using storage::device_key::UnsealResult;
+  using storage::sd::Sd;
+  std::string sealed;
+  if (!DeviceKey::seal(key_pem, sealed) ||
+      !Sd::writeFile(CLIENT_SEALED_KEY_PATH, sealed)) {
+    Serial.printf("MQTT: Failed to encrypt %s, it stays unencrypted\r\n",
+                  CLIENT_KEY_PATH);
+    return;
+  }
+  std::string written;
+  std::string check;
+  bool verified =
+      Sd::readFile(CLIENT_SEALED_KEY_PATH, written, sealed.length()) &&
+      DeviceKey::unseal(written, check) == UnsealResult::SUCCESS &&
+      check == key_pem;
+  wipe(check);
+  if (!verified) {
+    Serial.printf("MQTT: Failed to verify %s, %s stays unencrypted\r\n",
+                  CLIENT_SEALED_KEY_PATH, CLIENT_KEY_PATH);
+    return;
+  }
+  if (!Sd::wipeFile(CLIENT_KEY_PATH)) {
+    Serial.printf("MQTT: Failed to remove the unencrypted %s\r\n",
+                  CLIENT_KEY_PATH);
+    return;
+  }
+  Serial.printf("MQTT: Encrypted %s to %s and removed the unencrypted key\r\n",
+                CLIENT_KEY_PATH, CLIENT_SEALED_KEY_PATH);
+}
+
+/**
+ * Function used to decrypt the client key encrypted on an earlier boot
+ */
+bool unsealClientKey(const std::string& sealed, std::string& key_pem) {
+  using storage::device_key::DeviceKey;
+  using storage::device_key::UnsealResult;
+  switch (DeviceKey::unseal(sealed, key_pem)) {
+    case UnsealResult::SUCCESS:
+      return true;
+    case UnsealResult::INVALID_FORMAT:
+      Serial.printf("MQTT: %s is no encrypted key file\r\n",
+                    CLIENT_SEALED_KEY_PATH);
+      return false;
+    default:
+      // Without the device key, e.g. after erasing the flash, or for a key
+      // encrypted by another device
+      Serial.printf(
+          "MQTT: %s can't be decrypted by this device or was changed, place "
+          "the unencrypted key as %s again\r\n",
+          CLIENT_SEALED_KEY_PATH, CLIENT_KEY_PATH);
+      return false;
+  }
+}
+
+}  // namespace
 
 /**
  * Constructor of the Mqtt class
@@ -28,7 +159,7 @@ namespace network::mqtt {
  * @param handlers Functions used to apply commands and retrieve states
  */
 Mqtt::Mqtt(Handlers handlers)
-    : _mqtt_client(_wifi_client), _handlers(std::move(handlers)) {}
+    : _mqtt_client(_plain_client), _handlers(std::move(handlers)) {}
 
 /**
  * Function used to set up the client and topics, needs to be called
@@ -58,6 +189,25 @@ void Mqtt::begin() {
   _rtc_temperature_state_topic = base + "/rtc/temperature";
   _rtc_availability_topic = base + "/rtc/availability";
 
+  if (tls) {
+    _tls_error = !setupTls();
+    if (_tls_error) {
+      Serial.println(
+          "MQTT: Not connecting, as TLS is enabled but the certificates in "
+          "/certs/mqtt can't be used");
+    } else {
+      _mqtt_client.setClient(_secure_client);
+    }
+    if (port == DEFAULT_PORT) {
+      Serial.printf(
+          "MQTT: TLS is enabled on port %u, brokers usually use "
+          "port %u for TLS\r\n",
+          DEFAULT_PORT, DEFAULT_TLS_PORT);
+    }
+  } else {
+    Serial.println("MQTT: TLS is disabled, the connection is unencrypted");
+  }
+
   _server = server;
   _mqtt_client.setServer(_server.c_str(), port);
   _mqtt_client.setBufferSize(BUFFER_SIZE);
@@ -75,9 +225,10 @@ void Mqtt::begin() {
  * are subscribed.
  */
 bool Mqtt::connect() {
-  if (WiFi.status() != WL_CONNECTED) return false;
+  if (_tls_error || WiFi.status() != WL_CONNECTED) return false;
 
-  Serial.printf("MQTT: Connecting to %s:%u...\r\n", _server.c_str(), port);
+  Serial.printf("MQTT: Connecting to %s:%u%s...\r\n", _server.c_str(), port,
+                tls ? " using TLS" : "");
   const char* user = username.empty() ? nullptr : username.c_str();
   const char* pass = password.empty() ? nullptr : password.c_str();
   // The last will marks the device as unavailable if the connection drops
@@ -85,6 +236,12 @@ bool Mqtt::connect() {
                             _availability_topic.c_str(), 0, true, "offline")) {
     Serial.printf("MQTT: Connection failed, state %d\r\n",
                   _mqtt_client.state());
+    if (tls) {
+      char error[128];
+      if (_secure_client.lastError(error, sizeof(error)) != 0) {
+        Serial.printf("MQTT: TLS error: %s\r\n", error);
+      }
+    }
     return false;
   }
   Serial.println("MQTT: Connected to server!");
@@ -513,5 +670,76 @@ void Mqtt::onLightCommand(uint8_t* payload, size_t length) {
  * Function used to check if the client is connected to the broker
  */
 bool Mqtt::connected() { return _mqtt_client.connected(); }
+
+bool Mqtt::ownCa() const { return _own_ca; }
+
+bool Mqtt::clientCertificate() const { return _client_certificate; }
+
+bool Mqtt::tlsError() const { return _tls_error; }
+
+/**
+ * Function used to configure the TLS client using the certificates on the
+ * SD card, see CERTIFICATE_DIRECTORY
+ *
+ * @return false if a certificate exists but can't be used
+ */
+bool Mqtt::setupTls() {
+  bool found = false;
+  if (!readCertificateFile(CA_CERTIFICATE_PATH, _ca_pem, found)) return false;
+  if (found) {
+    if (!validCertificate(_ca_pem)) {
+      Serial.printf("MQTT: %s is no valid PEM certificate\r\n",
+                    CA_CERTIFICATE_PATH);
+      return false;
+    }
+    _secure_client.setCACert(_ca_pem.c_str());
+    _own_ca = true;
+    Serial.printf("MQTT: Verifying the broker using %s\r\n",
+                  CA_CERTIFICATE_PATH);
+  } else {
+    _secure_client.setCACertBundle(x509_crt_bundle_start,
+                                   x509_crt_bundle_end - x509_crt_bundle_start);
+    Serial.println("MQTT: Verifying the broker using the public CAs");
+  }
+
+  bool certificate_found = false;
+  bool key_found = false;
+  bool sealed_key_found = false;
+  std::string sealed_key;
+  // An unencrypted key replaces the encrypted one, e.g. a renewed key
+  if (!readCertificateFile(CLIENT_CERTIFICATE_PATH, _client_certificate_pem,
+                           certificate_found) ||
+      !readCertificateFile(CLIENT_KEY_PATH, _client_key_pem, key_found) ||
+      (!key_found && !readCertificateFile(CLIENT_SEALED_KEY_PATH, sealed_key,
+                                          sealed_key_found,
+                                          MAX_CERTIFICATE_FILE_SIZE + 64))) {
+    return false;
+  }
+  if (certificate_found != (key_found || sealed_key_found)) {
+    Serial.printf("MQTT: %s and %s are only used together\r\n",
+                  CLIENT_CERTIFICATE_PATH, CLIENT_KEY_PATH);
+    return false;
+  }
+  if (certificate_found) {
+    if (sealed_key_found && !unsealClientKey(sealed_key, _client_key_pem)) {
+      return false;
+    }
+    if (!validKeyPair(_client_certificate_pem, _client_key_pem)) {
+      Serial.printf(
+          "MQTT: %s and the client key are invalid or don't belong together, "
+          "password protected keys are not supported\r\n",
+          CLIENT_CERTIFICATE_PATH);
+      wipe(_client_key_pem);
+      return false;
+    }
+    if (key_found) sealClientKey(_client_key_pem);
+    _secure_client.setCertificate(_client_certificate_pem.c_str());
+    _secure_client.setPrivateKey(_client_key_pem.c_str());
+    _client_certificate = true;
+    Serial.println("MQTT: Authenticating using the client certificate");
+  }
+  _secure_client.setHandshakeTimeout(TLS_HANDSHAKE_TIMEOUT_S);
+  return true;
+}
 
 }  // namespace network::mqtt

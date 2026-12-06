@@ -26,6 +26,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 
 namespace storage::sd {
 
@@ -162,6 +163,21 @@ class Sd {
   static bool closeFile(FsFile& file);
   static bool exists(const char* filename);
   static bool replaceFile(const char* source, const char* target);
+  // Creates the directory including its parents, true if it exists
+  static bool createDirectory(const char* path);
+  // Reads a small text file, false if it is missing, unreadable or larger
+  // than max_size
+  static bool readFile(const char* filename, std::string& content,
+                       size_t max_size);
+  // Writes the file using a temporary file, so it is replaced completely or
+  // not at all
+  static bool writeFile(const char* filename, const std::string& content);
+  // Overwrites the file with zeros before removing it, so its content is
+  // not left in the free space of the file system. The card itself may
+  // still keep copies in blocks it remapped for wear leveling.
+  static bool wipeFile(const char* filename);
+  // Writes the file only if it does not exist yet, e.g. a readme
+  static bool writeFileIfMissing(const char* filename, const char* content);
   void resetIterator();
   bool next(String& filename);
   // Static functions for use with the AnimatedGIF library

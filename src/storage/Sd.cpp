@@ -16,6 +16,8 @@
 
 #include "Sd.hpp"
 
+#include <algorithm>
+
 namespace storage::sd {
 
 /**
@@ -106,6 +108,70 @@ bool Sd::openFileForWrite(const char* filename, FsFile& file) {
 bool Sd::closeFile(FsFile& file) { return file.close(); }
 
 bool Sd::exists(const char* filename) { return sd.exists(filename); }
+
+bool Sd::createDirectory(const char* path) {
+  if (sd.exists(path)) return true;
+  if (!sd.mkdir(path, true)) {
+    Serial.printf("SD: Failed to create %s\r\n", path);
+    return false;
+  }
+  Serial.printf("SD: Created %s\r\n", path);
+  return true;
+}
+
+bool Sd::readFile(const char* filename, std::string& content, size_t max_size) {
+  FsFile file;
+  if (!file.open(filename, O_READ)) return false;
+  uint64_t size = file.fileSize();
+  bool ok = size <= max_size;
+  if (ok) {
+    content.resize(size);
+    ok = file.read(content.data(), size) == static_cast<int>(size);
+  }
+  file.close();
+  if (!ok) content.clear();
+  return ok;
+}
+
+bool Sd::writeFile(const char* filename, const std::string& content) {
+  std::string temporary = std::string(filename) + ".tmp";
+  FsFile file;
+  if (!file.open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC)) {
+    return false;
+  }
+  bool ok = file.write(content.data(), content.length()) == content.length();
+  ok = file.close() && ok;
+  if (!ok) {
+    sd.remove(temporary.c_str());
+    return false;
+  }
+  return replaceFile(temporary.c_str(), filename);
+}
+
+bool Sd::wipeFile(const char* filename) {
+  FsFile file;
+  if (!file.open(filename, O_RDWR)) return false;
+  uint64_t remaining = file.fileSize();
+  uint8_t zeros[64] = {};
+  bool ok = true;
+  while (ok && remaining > 0) {
+    size_t chunk = std::min<uint64_t>(remaining, sizeof(zeros));
+    ok = file.write(zeros, chunk) == chunk;
+    remaining -= chunk;
+  }
+  // Closing flushes the zeros to the card before the file is removed
+  ok = file.close() && ok;
+  return sd.remove(filename) && ok;
+}
+
+bool Sd::writeFileIfMissing(const char* filename, const char* content) {
+  if (sd.exists(filename)) return true;
+  FsFile file;
+  if (!file.open(filename, O_WRONLY | O_CREAT | O_EXCL)) return false;
+  size_t length = strlen(content);
+  bool ok = file.write(content, length) == length;
+  return file.close() && ok;
+}
 
 /**
  * Replaces the target file with the source file, FAT does not

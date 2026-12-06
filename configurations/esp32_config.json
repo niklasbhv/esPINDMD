@@ -65,6 +65,7 @@
       "enable": false,
       "server": "mqtt.example.org",
       "port": 1883,
+      "tls": false,
       "credentials": {
         "username": "",
         "password": ""

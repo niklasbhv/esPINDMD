@@ -89,7 +89,8 @@ Setting all[] = {
   // Network configuration
   {"network/mqtt/enable", &mqtt::enable, 0, 1, REBOOT, "Connect to a MQTT broker"},
   {"network/mqtt/server", &mqtt::server, 0, 63, REBOOT, "Hostname or IP of the MQTT broker"},
-  {"network/mqtt/port", &mqtt::port, 1, 65535, REBOOT, "Port of the MQTT broker"},
+  {"network/mqtt/port", &mqtt::port, 1, 65535, REBOOT, "Port of the MQTT broker, usually 1883 or 8883 with TLS"},
+  {"network/mqtt/tls", &mqtt::tls, 0, 1, REBOOT, "Connect using TLS (MQTTS), certificates are read from /certs/mqtt on the SD card"},
   {"network/mqtt/credentials/username", &mqtt::username, 0, 63, REBOOT, "MQTT username, empty for none"},
   {"network/mqtt/credentials/password", &mqtt::password, 0, 63, REBOOT | SECRET, "MQTT password, empty for none"},
   {"network/mqtt/client/id", &mqtt::client_id, 0, 63, REBOOT, "MQTT client id, empty to derive it from the MAC"},
