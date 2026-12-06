@@ -19,18 +19,18 @@
 #include "controller/SystemController.hpp"
 
 // Global instance of the system controller
-SystemController controller;
+SystemController system_controller;
 
 void setup() {
   // begin the serial console
   Serial.begin(115200);
   Serial.println("Setup: Initializing the system controller...");
   // initialize the SystemController
-  controller.begin();
+  system_controller.begin();
   Serial.println("Setup: Initialized the system controller!");
 }
 
 void loop() {
-  controller.applicationLoop();
-  controller.systemLoop();
+  system_controller.applicationLoop();
+  system_controller.systemLoop();
 }

@@ -24,6 +24,9 @@
 
 namespace storage::configuration {
 
+// Invoked after loading or importing, see Configuration::onLoaded
+static std::function<void()> loaded_handler;
+
 /**
  * Function used to look up the value of a setting in the JSON document,
  * returns a null variant if any part of the path is missing
@@ -96,15 +99,20 @@ static JsonVariantConst findSetting(const JsonDocument& doc, const char* path) {
 
 /**
  * Function used to apply the values of a JSON document to the settings.
- * Missing, invalid or out of range values keep their current value.
+ * Missing, null, invalid or out of range values keep their current value.
+ *
+ * @return true if a transient setting was assigned, which then has to be
+ *         consumed
  */
-static void fromJson(const JsonDocument& doc) {
+static bool fromJson(const JsonDocument& doc) {
+  bool transient_assigned = false;
   for (size_t i = 0; i < settings::count; i++) {
     const settings::Setting& setting = settings::all[i];
     JsonVariantConst value = findSetting(doc, setting.path);
+    // Transient values are written back as null after being consumed
     if (value.isNull()) continue;
     std::visit(
-        [&value, &setting](auto* target) {
+        [&value, &setting, &transient_assigned](auto* target) {
           using T = std::remove_pointer_t<decltype(target)>;
           if (!value.is<T>()) {
             Serial.printf("Configuration: Ignoring %s, invalid type\r\n",
@@ -124,22 +132,29 @@ static void fromJson(const JsonDocument& doc) {
             return;
           }
           *target = result;
+          if (setting.hasFlag(settings::TRANSIENT)) transient_assigned = true;
         },
         setting.value);
   }
+  return transient_assigned;
 }
 
 /**
  * Function used to write all settings into a JSON document
  *
+ * @param internal Include the settings only kept in the internal flash
  * @return false if a setting could not be written, e.g. out of memory
  */
-static bool toJson(JsonDocument& doc) {
+static bool toJson(JsonDocument& doc, bool internal) {
   doc.to<JsonObject>();
   bool ok = true;
   for (size_t i = 0; i < settings::count; i++) {
     const settings::Setting& setting = settings::all[i];
+    if (!internal && setting.hasFlag(settings::INTERNAL)) continue;
     JsonVariant target = create(doc, setting.path);
+    // Never stored, null keeps the current value and shows where to set it
+    // in the file. An empty value would be applied on the next import.
+    if (setting.hasFlag(settings::TRANSIENT)) continue;
     std::visit([&target, &ok](auto* value) { ok = target.set(*value) && ok; },
                setting.value);
   }
@@ -153,7 +168,7 @@ static bool toJson(JsonDocument& doc) {
  */
 static std::string serialize() {
   JsonDocument doc;
-  if (!toJson(doc)) return std::string();
+  if (!toJson(doc, true)) return std::string();
   std::string json;
   serializeJson(doc, json);
   return json;
@@ -209,8 +224,17 @@ bool Configuration::load() {
                   err.c_str());
     return false;
   }
-  fromJson(doc);
+  // A transient value in the internal flash was stored by an older
+  // firmware, consume it and overwrite it
+  if (fromJson(doc)) {
+    if (loaded_handler) loaded_handler();
+    save();
+  }
   return true;
+}
+
+void Configuration::onLoaded(std::function<void()> handler) {
+  loaded_handler = std::move(handler);
 }
 
 bool Configuration::importFromSd() {
@@ -238,7 +262,15 @@ bool Configuration::importFromSd() {
   }
 
   std::string before = serialize();
-  fromJson(doc);
+  // Consumed before writing anything, so a password set in the file is
+  // replaced by its hash in the internal flash and in the file. The file is
+  // rewritten even if nothing changed, so the value isn't applied again.
+  if (fromJson(doc)) {
+    if (loaded_handler) loaded_handler();
+    Serial.println("Configuration: Imported the configuration file");
+    save();
+    return true;
+  }
   std::string after = serialize();
   // Only write the internal flash if something changed
   if (!after.empty() && before != after) {
@@ -250,18 +282,23 @@ bool Configuration::importFromSd() {
 
 bool Configuration::save() {
   Serial.println("Configuration: Saving configuration...");
-  JsonDocument doc;
+  std::string json = serialize();
   // An incomplete document would replace the stored values with defaults
-  if (!toJson(doc)) {
+  if (json.empty()) {
     Serial.println("Configuration: Failed to serialize, not saving");
     return false;
   }
-  std::string json;
-  serializeJson(doc, json);
-
   bool ok = saveToNvs(json);
   // The configuration file is kept in sync, as it is imported on boot
-  if (storage::sd::Sd::available()) ok = saveToSd(doc) && ok;
+  if (storage::sd::Sd::available()) {
+    JsonDocument doc;
+    if (toJson(doc, false)) {
+      ok = saveToSd(doc) && ok;
+    } else {
+      Serial.println("Configuration: Failed to serialize the file");
+      ok = false;
+    }
+  }
   if (ok) Serial.println("Configuration: Saved configuration!");
   return ok;
 }

@@ -32,8 +32,16 @@ enum Flags : uint8_t {
   REBOOT = 1 << 0,
   // Value is not shown, e.g. passwords
   SECRET = 1 << 1,
-  // Not shown in the CLI, only stored in the configuration file
+  // Not shown in the CLI or the web interface
   HIDDEN = 1 << 2,
+  // Consumed as soon as it is set and never stored, e.g. a password that is
+  // replaced by its hash. Written as null to the configuration, which keeps
+  // the current value. An empty value is valid regardless of the minimum
+  // length, e.g. to remove a password.
+  TRANSIENT = 1 << 3,
+  // Only stored in the internal flash and never written to the
+  // configuration file on the SD card, e.g. password hashes
+  INTERNAL = 1 << 4,
 };
 
 using Value = std::variant<bool*, uint8_t*, int8_t*, uint16_t*, std::string*>;
@@ -46,7 +54,7 @@ using Value = std::variant<bool*, uint8_t*, int8_t*, uint16_t*, std::string*>;
 struct Setting {
   const char* path;
   Value value;
-  // Allowed range for numbers, maximum length for strings (0 = unlimited)
+  // Allowed range for numbers, length for strings (max 0 = unlimited)
   int32_t min;
   int32_t max;
   uint8_t flags;

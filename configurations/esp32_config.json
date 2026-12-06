@@ -76,6 +76,13 @@
     "wifi": {
       "ssid": "",
       "password": ""
+    },
+    "web": {
+      "username": "admin",
+      "password": null,
+      "certificate": {
+        "p384": false
+      }
     }
   },
   "rtc": {

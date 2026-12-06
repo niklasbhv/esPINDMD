@@ -73,7 +73,9 @@ void Cli::loop() {
     } else if (isprint(static_cast<unsigned char>(c)) &&
                _line.length() < MAX_LINE_LENGTH) {
       _line += c;
-      Serial.print(c);
+      // Secrets like passwords are masked, the console may be recorded
+      bool secret = _editing && _editing->hasFlag(storage::settings::SECRET);
+      Serial.print(secret ? '*' : c);
     }
   }
 }
@@ -156,7 +158,7 @@ void Cli::select(const Entry& entry) {
     _confirming = entry.action;
     Serial.printf("%s, enter yes to continue\r\n", entry.action->description);
   } else {
-    entry.action->run();
+    runAction(*entry.action, "");
   }
 }
 
@@ -191,7 +193,22 @@ void Cli::handleActionInput(const std::string& input) {
     Serial.println("Cancelled");
     return;
   }
-  action->run_with_input(input);
+  runAction(*action, input);
+}
+
+/**
+ * Function used to run an action and print its result line by line
+ */
+void Cli::runAction(const Action& action, const std::string& input) {
+  controller::ActionResult result = action.run(input);
+  size_t start = 0;
+  while (start <= result.message.length()) {
+    size_t end = result.message.find('\n', start);
+    if (end == std::string::npos) end = result.message.length();
+    std::string line = result.message.substr(start, end - start);
+    if (!line.empty()) Serial.printf("%s\r\n", line.c_str());
+    start = end + 1;
+  }
 }
 
 void Cli::handleConfirmation(const std::string& input) {
@@ -204,7 +221,7 @@ void Cli::handleConfirmation(const std::string& input) {
   if (!confirmed) {
     Serial.println("Cancelled");
   } else if (action) {
-    action->run();
+    runAction(*action, "");
   } else if (reboot) {
     Serial.println("Rebooting...");
     delay(100);

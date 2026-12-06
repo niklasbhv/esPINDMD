@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>esPINDMD</title>
+<style>
+/* Colours of the logo: red "es", "PINDMD" in ink on light and in paper on
+   dark backgrounds. Red only marks highlights, never small text, as it has
+   too little contrast for it and would look like an error. */
+:root {
+  --logo-red: #ff0000; --logo-ink: #1f2328; --logo-paper: #fdfcfc;
+  --bg: #f6f8fa; --card: #ffffff; --text: var(--logo-ink); --muted: #59636e;
+  --line: #d1d9e0; --input: #f6f8fa; --accent: var(--logo-red);
+  --primary: var(--logo-ink); --primary-text: #ffffff;
+  --ok: #1a7f37; --warn: #9a6700; --bad: #d1242f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16191d; --card: var(--logo-ink); --text: var(--logo-paper); --muted: #9198a1;
+    --line: #3d444d; --input: #151b23;
+    --primary: var(--logo-paper); --primary-text: var(--logo-ink);
+    --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 14px 16px; background: var(--card); border-bottom: 1px solid var(--line);
+}
+header h1 { margin: 0; line-height: 0; }
+/* The logo is pixel art, 26px keeps its pixels whole */
+.logo { height: 26px; width: auto; image-rendering: pixelated; }
+header .meta { color: var(--muted); font-size: 13px; flex: 1; }
+nav { display: flex; gap: 4px; }
+nav button { background: none; color: var(--muted); border: 0; padding: 6px 10px; }
+nav button.active { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+.banner {
+  display: none; margin-bottom: 16px; padding: 10px 14px; border-radius: 8px;
+  border: 1px solid var(--warn); color: var(--warn); align-items: center; gap: 12px;
+}
+.banner.show { display: flex; }
+.banner span { flex: 1; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.card h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+dt { color: var(--muted); }
+dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
+.row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.row label { flex: 1; color: var(--muted); }
+input, select, button { font: inherit; color: inherit; }
+input[type=text], input[type=password], input[type=number], select {
+  background: var(--input); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%;
+}
+input[type=range] { flex: 2; accent-color: var(--accent); }
+input[type=color] { width: 48px; height: 30px; border: 1px solid var(--line); border-radius: 6px; background: none; padding: 0; }
+button {
+  background: var(--primary); color: var(--primary-text); border: 0; border-radius: 6px;
+  padding: 7px 14px; cursor: pointer; font-weight: 600;
+}
+button.secondary { background: var(--input); color: var(--text); border: 1px solid var(--line); }
+button:disabled { opacity: .5; cursor: default; }
+.switch { position: relative; display: inline-block; width: 42px; height: 24px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch span { position: absolute; inset: 0; background: var(--line); border-radius: 12px; transition: .15s; cursor: pointer; }
+.switch span::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; }
+.switch input:checked + span { background: var(--primary); }
+.switch input:checked + span::before { background: var(--primary-text); }
+.switch input:checked + span::before { transform: translateX(18px); }
+progress { width: 100%; accent-color: var(--accent); }
+.hidden { display: none !important; }
+details { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
+summary { padding: 12px 16px; cursor: pointer; font-weight: 600; text-transform: capitalize; }
+.settings { padding: 0 16px 8px; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px); gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; }
+.setting .name { font-family: ui-monospace, monospace; font-size: 13px; }
+.setting .desc { color: var(--muted); font-size: 13px; }
+.setting .control { grid-row: span 2; }
+.setting.changed .name::after { content: " •"; color: var(--accent); }
+.setting .error { grid-column: 1 / -1; color: var(--bad); font-size: 13px; }
+.tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 6px; color: var(--muted); font-family: system-ui, sans-serif; }
+.savebar { position: sticky; bottom: 0; display: flex; gap: 12px; justify-content: flex-end; align-items: center; padding: 12px 0; background: var(--bg); }
+.savebar span { color: var(--muted); flex: 1; }
+.action { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); align-items: center; }
+.action:first-of-type { border-top: 0; }
+.action .name { font-family: ui-monospace, monospace; font-size: 13px; }
+.action .desc { color: var(--muted); font-size: 13px; }
+.action input { grid-column: 1 / -1; }
+.action .result { grid-column: 1 / -1; white-space: pre-line; font-size: 13px; }
+.result.ok { color: var(--ok); } .result.bad { color: var(--bad); }
+#toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 32px);
+  background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: pre-line;
+}
+#toast.show { opacity: 1; }
+.login { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg); z-index: 10; }
+.login form { width: 100%; max-width: 340px; display: grid; gap: 12px; }
+.login h2 { margin: 0; font-size: 18px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.login .logo { justify-self: start; }
+.login label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.login .error { color: var(--bad); font-size: 13px; min-height: 1.2em; }
+.login .hint { margin: 0; color: var(--muted); font-size: 13px; }
+.fingerprint { font-family: ui-monospace, monospace; font-size: 11px; }
+@media (max-width: 600px) {
+  .setting { grid-template-columns: 1fr; }
+  .setting .control { grid-row: auto; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><picture>
+    <source srcset="%LOGO_DARK%" media="(prefers-color-scheme: dark)">
+    <img class="logo" src="%LOGO_LIGHT%" alt="esPINDMD">
+  </picture></h1>
+  <div class="meta" id="meta">Connecting…</div>
+  <nav>
+    <button data-tab="status" class="active">Status</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="actions">Actions</button>
+  </nav>
+  <button class="secondary" id="logout">Log out</button>
+</header>
+<main>
+  <div class="banner" id="reboot-banner">
+    <span>Some changes take effect after a reboot.</span>
+    <button id="reboot-now">Reboot now</button>
+  </div>
+
+  <section id="tab-status" class="grid">
+    <div class="card">
+      <h2>Display</h2>
+      <div class="row"><label for="power">Power</label>
+        <span class="switch"><input type="checkbox" id="power"><span></span></span></div>
+      <div class="row"><label for="brightness">Brightness</label>
+        <input type="range" id="brightness" min="0" max="255"></div>
+      <div class="row"><label for="auto-brightness">Auto brightness</label>
+        <span class="switch"><input type="checkbox" id="auto-brightness"><span></span></span></div>
+      <div class="row"><label for="colour">Colour</label>
+        <input type="color" id="colour"></div>
+      <div class="row"><label for="gif-random">Random GIF order</label>
+        <span class="switch"><input type="checkbox" id="gif-random"><span></span></span></div>
+    </div>
+    <div class="card"><h2>Time</h2><dl id="s-time"></dl></div>
+    <div class="card"><h2>Network</h2><dl id="s-network"></dl></div>
+    <div class="card"><h2>Sensors</h2><dl id="s-sensors"></dl></div>
+    <div class="card"><h2>Storage</h2><dl id="s-storage"></dl></div>
+    <div class="card">
+      <h2>Firmware</h2><dl id="s-update"></dl>
+      <progress id="update-progress" class="hidden" max="100"></progress>
+      <div class="row">
+        <button class="secondary" id="update-check">Check for update</button>
+        <button id="update-install" class="hidden">Install</button>
+      </div>
+    </div>
+    <div class="card"><h2>Device</h2><dl id="s-device"></dl></div>
+  </section>
+
+  <section id="tab-settings" class="hidden">
+    <div id="settings"></div>
+    <div class="savebar">
+      <span id="settings-status"></span>
+      <button class="secondary" id="settings-reset">Discard</button>
+      <button id="settings-save" disabled>Save</button>
+    </div>
+  </section>
+
+  <section id="tab-actions" class="hidden">
+    <div class="card" id="actions"></div>
+  </section>
+</main>
+<div id="login" class="login hidden">
+  <form id="login-form" class="card">
+    <picture>
+      <source srcset="%LOGO_DARK%" media="(prefers-color-scheme: dark)">
+      <img class="logo" src="%LOGO_LIGHT%" alt="esPINDMD">
+    </picture>
+    <h2>Log in</h2>
+    <label>Username<input type="text" id="login-username" autocomplete="username" required></label>
+    <label>Password<input type="password" id="login-password" autocomplete="current-password" required></label>
+    <div class="error" id="login-error"></div>
+    <button type="submit" id="login-submit">Log in</button>
+  </form>
+  <form id="password-form" class="card hidden">
+    <h2>Change the default password</h2>
+    <p class="hint">The device still uses the default password. Choose your own one with at least 8 characters to continue.</p>
+    <!-- Lets password managers store the new password for the right user -->
+    <input type="text" id="password-username" autocomplete="username" class="hidden" tabindex="-1">
+    <label>New password<input type="password" id="password-new" autocomplete="new-password" minlength="8" maxlength="63" required></label>
+    <label>Repeat the password<input type="password" id="password-repeat" autocomplete="new-password" minlength="8" maxlength="63" required></label>
+    <div class="error" id="password-error"></div>
+    <button type="submit" id="password-submit">Change password</button>
+  </form>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, children = []) => {
+  const node = Object.assign(document.createElement(tag), props);
+  for (const child of [].concat(children)) node.append(child);
+  return node;
+};
+
+// Requests changing something need the CSRF header
+async function api(path, body) {
+  const options = body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-esPINDMD": "1" },
+    body: JSON.stringify(body),
+  };
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  // The session expired or the credentials changed
+  if (response.status === 401 && path !== "/api/login") showLogin();
+  if (response.status === 403 && data.password_change_required) showPasswordChange();
+  if (!response.ok && !data.errors) throw new Error(data.error || response.statusText);
+  return data;
+}
+
+// Login, the default password has to be changed on the first login
+let loginUser = "";
+function showLoginForm(form) {
+  $("login").classList.remove("hidden");
+  $("login-form").classList.toggle("hidden", form !== "login");
+  $("password-form").classList.toggle("hidden", form !== "password");
+}
+function showLogin() {
+  showLoginForm("login");
+  $("login-username").focus();
+}
+function showPasswordChange() {
+  showLoginForm("password");
+  $("password-username").value = loginUser;
+  $("password-new").focus();
+}
+function loggedIn() {
+  $("login").classList.add("hidden");
+  start();
+}
+$("login-form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("login-submit").disabled = true;
+  $("login-error").textContent = "";
+  try {
+    loginUser = $("login-username").value;
+    const result = await api("/api/login", { username: loginUser, password: $("login-password").value });
+    $("login-password").value = "";
+    if (result.password_change_required) showPasswordChange(); else loggedIn();
+  } catch (err) {
+    $("login-error").textContent = err.message;
+    $("login-password").select();
+  }
+  $("login-submit").disabled = false;
+};
+$("password-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const password = $("password-new").value;
+  if (password !== $("password-repeat").value) {
+    $("password-error").textContent = "The passwords don't match";
+    return;
+  }
+  $("password-submit").disabled = true;
+  $("password-error").textContent = "";
+  try {
+    // Changing the password ends all sessions, so log in again with it
+    await api("/api/password", { password });
+    $("password-new").value = $("password-repeat").value = "";
+    if (loginUser) {
+      await api("/api/login", { username: loginUser, password });
+      loggedIn();
+    } else {
+      showLogin();
+    }
+    toast("Password changed");
+  } catch (err) {
+    $("password-error").textContent = err.message;
+  }
+  $("password-submit").disabled = false;
+};
+$("logout").onclick = async () => {
+  await api("/api/logout", {}).catch(() => {});
+  showLogin();
+};
+
+let toastTimer;
+function toast(message) {
+  const node = $("toast");
+  node.textContent = message;
+  node.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => node.classList.remove("show"), 3500);
+}
+
+// Tabs
+for (const button of document.querySelectorAll("nav button")) {
+  button.onclick = () => {
+    for (const other of document.querySelectorAll("nav button")) {
+      other.classList.toggle("active", other === button);
+      $("tab-" + other.dataset.tab).classList.toggle("hidden", other !== button);
+    }
+    if (button.dataset.tab === "settings") loadSettings();
+  };
+}
+
+// Status
+const dot = (state) => el("span", { className: "dot " + state });
+function fill(id, rows) {
+  $(id).replaceChildren(...rows.filter(Boolean).flatMap(([name, value, state]) => {
+    const dd = el("dd");
+    if (state) dd.append(dot(state));
+    dd.append(value === undefined || value === null ? "–" : String(value));
+    return [el("dt", { textContent: name }), dd];
+  }));
+}
+function duration(seconds) {
+  const d = Math.floor(seconds / 86400), h = Math.floor(seconds / 3600) % 24, m = Math.floor(seconds / 60) % 60;
+  return (d ? d + "d " : "") + (d || h ? h + "h " : "") + m + "m";
+}
+const hex = (c) => "#" + [c.r, c.g, c.b].map((v) => v.toString(16).padStart(2, "0")).join("");
+
+let editing = false;  // Avoids replacing a control while it is being used
+let rebootRequired = false;
+function render(s) {
+  $("meta").textContent = `${s.device.hostname} · ${s.device.version} (${s.device.environment})`;
+  setRebootRequired(s.device.reboot_required);
+
+  if (!editing) {
+    $("power").checked = s.display.on;
+    $("brightness").value = s.display.brightness;
+    $("auto-brightness").checked = s.display.auto_brightness;
+    $("colour").value = hex(s.display.colour);
+    $("gif-random").checked = s.sd.random;
+  }
+
+  fill("s-time", [
+    ["Local time", s.time.synced ? s.time.local : "Not synced", s.time.synced ? "ok" : "warn"],
+    ["Source", s.time.source],
+  ]);
+  fill("s-network", [
+    ["Wi-Fi", s.wifi.connected ? s.wifi.ssid : "Disconnected", s.wifi.connected ? "ok" : "bad"],
+    s.wifi.connected && ["Signal", s.wifi.rssi + " dBm"],
+    s.wifi.connected && ["IP", s.wifi.ip],
+    ["MQTT", !s.mqtt.enabled ? "Disabled" : s.mqtt.connected ? "Connected" : "Disconnected",
+      !s.mqtt.enabled ? "" : s.mqtt.connected ? "ok" : "bad"],
+  ]);
+  const light = !s.light.connected ? ["Not connected", ""] : !s.light.responding ? ["Not responding", "bad"]
+    : [s.light.lux.toFixed(1) + " lx", "ok"];
+  const rtc = !s.rtc.connected ? ["Not connected", ""] : !s.rtc.responding ? ["Not responding", "bad"]
+    : [s.rtc.valid ? "Time valid" : "Time lost", s.rtc.valid ? "ok" : "warn"];
+  fill("s-sensors", [
+    ["Light sensor", light[0], light[1]],
+    ["RTC", rtc[0], rtc[1]],
+    s.rtc.temperature !== undefined && ["RTC temperature", s.rtc.temperature.toFixed(2) + " °C"],
+  ]);
+  fill("s-storage", [
+    ["SD card", s.sd.available ? "Available" : "Not available", s.sd.available ? "ok" : "warn"],
+    s.sd.available && ["GIFs", s.sd.gif_count],
+  ]);
+  const u = s.update;
+  fill("s-update", [
+    ["Installed", u.installed],
+    ["Latest", u.checked ? u.latest : "Not checked"],
+    ["Status", u.installing ? "Installing" : u.available ? "Update available" : u.checked ? "Up to date" : "–",
+      u.installing ? "warn" : u.available ? "warn" : u.checked ? "ok" : ""],
+    ["Auto install", u.auto ? "On" : "Off"],
+  ]);
+  $("update-progress").classList.toggle("hidden", !u.installing);
+  if (u.progress >= 0) $("update-progress").value = u.progress;
+  $("update-install").classList.toggle("hidden", !u.available || u.installing);
+  fill("s-device", [
+    ["Uptime", duration(s.device.uptime)],
+    ["Free heap", Math.round(s.device.free_heap / 1024) + " KiB"],
+    ["MAC", s.device.mac],
+    ["User", s.web.username],
+  ]);
+  // Compare it with the one shown by the browser and the serial console
+  const fingerprint = el("dd", { className: "fingerprint", textContent: s.web.certificate_fingerprint });
+  $("s-device").append(el("dt", { textContent: "Certificate" }), el("dd", { textContent: s.web.certificate_algorithm }),
+    el("dt", { textContent: "Fingerprint (SHA-256)" }), fingerprint);
+}
+
+async function poll() {
+  if (!document.hidden && $("login").classList.contains("hidden")) {
+    try { render(await api("/api/state")); }
+    catch (e) { $("meta").textContent = "Connection lost, retrying…"; }
+  }
+  setTimeout(poll, 3000);
+}
+
+function setRebootRequired(value) {
+  rebootRequired = value;
+  $("reboot-banner").classList.toggle("show", value);
+}
+
+// Display controls are settings, except for the power
+async function setSettings(values) {
+  const result = await api("/api/settings", values);
+  setRebootRequired(result.reboot_required);
+  const errors = Object.entries(result.errors || {});
+  if (errors.length) toast(errors.map(([path, error]) => `${path}: ${error}`).join("\n"));
+  return result;
+}
+function control(id, event, handler) {
+  const node = $(id);
+  node.addEventListener("focus", () => (editing = true));
+  node.addEventListener("blur", () => (editing = false));
+  node.addEventListener(event, () => handler(node).catch((e) => toast(e.message)));
+}
+control("power", "change", (n) => api("/api/power", { on: n.checked }));
+control("brightness", "change", (n) => setSettings({ "display/matrix/brightness": Number(n.value) }));
+control("auto-brightness", "change", (n) => setSettings({ "display/matrix/dimming/enable": n.checked }));
+control("gif-random", "change", (n) => setSettings({ "application/gif/random": n.checked }));
+control("colour", "change", (n) => {
+  const v = parseInt(n.value.slice(1), 16);
+  return setSettings({
+    "application/clock/colour/r": (v >> 16) & 255,
+    "application/clock/colour/g": (v >> 8) & 255,
+    "application/clock/colour/b": v & 255,
+  });
+});
+
+// Actions are run by their path, shared with the serial menu
+async function runAction(path, input) {
+  return api("/api/action", { path, input });
+}
+$("update-check").onclick = async (e) => {
+  e.target.disabled = true;
+  try { toast((await runAction("update/check")).message); }
+  catch (err) { toast(err.message); }
+  e.target.disabled = false;
+  render(await api("/api/state"));
+};
+$("update-install").onclick = async () => {
+  if (!confirm("Install the latest firmware? The device reboots afterwards.")) return;
+  try { toast((await runAction("update/install")).message); } catch (e) { toast(e.message); }
+};
+$("reboot-now").onclick = reboot;
+async function reboot() {
+  if (!confirm("Reboot the device?")) return;
+  await api("/api/reboot", {}).catch(() => {});
+  toast("Rebooting…");
+}
+
+// Settings are generated from their description on the device
+let settings = [];
+const changes = new Map();
+
+async function loadSettings() {
+  try {
+    const data = await api("/api/settings");
+    settings = data.settings;
+    setRebootRequired(data.reboot_required);
+    changes.clear();
+    renderSettings();
+  } catch (e) { toast(e.message); }
+}
+
+function renderSettings() {
+  const groups = new Map();
+  for (const s of settings) {
+    const group = s.path.split("/")[0];
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(s);
+  }
+  const open = new Set([...document.querySelectorAll("#settings details[open]")].map((d) => d.dataset.group));
+  $("settings").replaceChildren(...[...groups].map(([group, list]) => {
+    const details = el("details", {}, [el("summary", { textContent: group })]);
+    details.dataset.group = group;
+    details.open = open.has(group);
+    details.append(el("div", { className: "settings" }, list.map(settingRow)));
+    return details;
+  }));
+  updateSaveBar();
+}
+
+function settingRow(s) {
+  const row = el("div", { className: "setting" });
+  row.dataset.path = s.path;
+  const name = el("div", { className: "name", textContent: s.path.split("/").slice(1).join("/") });
+  if (s.reboot) name.append(el("span", { className: "tag", textContent: "reboot" }));
+  let input;
+  if (s.type === "bool") {
+    input = el("input", { type: "checkbox", checked: s.value });
+    input.onchange = () => track(s, row, input.checked, input.checked !== s.value);
+    const wrap = el("span", { className: "switch" }, [input, el("span")]);
+    wrap.onclick = (e) => { if (e.target !== input) { input.checked = !input.checked; input.onchange(); } };
+    input = el("div", {}, wrap);
+  } else if (s.type === "number") {
+    input = el("input", { type: "number", min: s.min, max: s.max, value: s.value });
+    input.oninput = () => track(s, row, Number(input.value), input.value !== "" && Number(input.value) !== s.value);
+  } else {
+    input = el("input", { type: s.secret ? "password" : "text", maxLength: s.max || 524288 });
+    if (s.secret) {
+      input.placeholder = s.set ? "Unchanged" : "Not set";
+      if (s.min) input.minLength = s.min;
+      input.autocomplete = "new-password";
+      input.oninput = () => track(s, row, input.value, input.value !== "");
+    } else {
+      input.value = s.value;
+      input.oninput = () => track(s, row, input.value, input.value !== s.value);
+    }
+  }
+  row.append(name, el("div", { className: "control" }, input), el("div", { className: "desc", textContent: s.description }));
+  return row;
+}
+
+function track(s, row, value, changed) {
+  if (changed) changes.set(s.path, value); else changes.delete(s.path);
+  row.classList.toggle("changed", changed);
+  row.querySelector(".error")?.remove();
+  updateSaveBar();
+}
+
+function updateSaveBar() {
+  $("settings-save").disabled = changes.size === 0;
+  $("settings-status").textContent = changes.size ? `${changes.size} unsaved change${changes.size > 1 ? "s" : ""}` : "";
+}
+
+$("settings-reset").onclick = () => { changes.clear(); renderSettings(); };
+$("settings-save").onclick = async () => {
+  try {
+    const sent = Object.fromEntries(changes);
+    const result = await setSettings(sent);
+    const errors = result.errors || {};
+    const failed = Object.keys(errors).length;
+    // Reload the values, keeping the rejected changes with their error
+    const kept = new Map([...changes].filter(([path]) => path in errors));
+    await loadSettings();
+    for (const row of document.querySelectorAll(".setting")) {
+      const path = row.closest("details").dataset.group + "/" + row.querySelector(".name").firstChild.textContent;
+      if (errors[path]) {
+        row.append(el("div", { className: "error", textContent: errors[path] }));
+        row.closest("details").open = true;
+      }
+    }
+    for (const [path, value] of kept) changes.set(path, value);
+    updateSaveBar();
+    if (!failed) toast(result.saved ? "Saved" : "Applied, but saving failed");
+    if (!failed && (sent["network/web/password"] !== undefined || sent["network/web/username"] !== undefined)) {
+      toast("Saved, log in with the new credentials");
+    }
+  } catch (e) { toast(e.message); }
+};
+
+// Actions
+async function loadActions() {
+  const actions = await api("/api/actions");
+  $("actions").replaceChildren(...actions.map((a) => {
+    const result = el("div", { className: "result" });
+    const input = a.input_hint ? el("input", { type: "text", placeholder: "e.g. " + a.input_hint }) : null;
+    const button = el("button", { textContent: "Run", className: a.confirm ? "" : "secondary" });
+    button.onclick = async () => {
+      if (input && !input.value) { input.focus(); return; }
+      if (a.confirm && !confirm(a.description + "?")) return;
+      button.disabled = true;
+      try {
+        const r = await runAction(a.path, input ? input.value : "");
+        result.className = "result " + (r.ok ? "ok" : "bad");
+        result.textContent = r.message;
+      } catch (e) {
+        result.className = "result bad";
+        result.textContent = e.message;
+      }
+      button.disabled = false;
+    };
+    return el("div", { className: "action" }, [
+      el("div", {}, [el("div", { className: "name", textContent: a.path }), el("div", { className: "desc", textContent: a.description })]),
+      button, input || "", result,
+    ]);
+  }));
+}
+
+window.addEventListener("beforeunload", (e) => { if (changes.size) e.preventDefault(); });
+
+// Polling starts once, the login only shows the page again afterwards
+let started = false;
+function start() {
+  if (started) {
+    api("/api/state").then(render).catch(() => {});
+    return;
+  }
+  started = true;
+  poll();
+  loadActions().catch((e) => toast(e.message));
+}
+api("/api/session").then((session) => {
+  if (!session.authenticated) showLogin();
+  else if (session.password_change_required) showPasswordChange();
+  else start();
+}).catch((e) => { $("meta").textContent = "Connection failed: " + e.message; });
+</script>
+</body>
+</html>

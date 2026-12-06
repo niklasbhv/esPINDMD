@@ -22,6 +22,8 @@
 #include "bus/I2c.hpp"
 #include "display/Matrix.hpp"
 #include "network/Mqtt.hpp"
+#include "network/Auth.hpp"
+#include "network/Certificate.hpp"
 #include "network/Wifi.hpp"
 #include "rtc/Ds3231.hpp"
 #include "sensor/LightSensor.hpp"
@@ -35,6 +37,8 @@ namespace i2c = bus::i2c;
 namespace matrix = display::matrix;
 namespace mqtt = network::mqtt;
 namespace wifi = network::wifi;
+namespace auth = network::auth;
+namespace certificate = network::certificate;
 namespace sd = storage::sd;
 namespace light = sensor::light;
 namespace ota = update::ota;
@@ -91,6 +95,10 @@ Setting all[] = {
   {"network/mqtt/client/id", &mqtt::client_id, 0, 63, REBOOT, "MQTT client id, empty to derive it from the MAC"},
   {"network/wifi/ssid", &wifi::ssid, 0, 32, REBOOT, "Wi-Fi network, empty to use the setup portal"},
   {"network/wifi/password", &wifi::password, 0, 63, REBOOT | SECRET, "Wi-Fi password"},
+  {"network/web/username", &auth::username, 1, auth::USERNAME_MAX_LENGTH, NONE, "User of the web interface"},
+  {"network/web/password", &auth::password, auth::PASSWORD_MIN_LENGTH, auth::PASSWORD_MAX_LENGTH, SECRET | TRANSIENT, "Password of the web interface, replaces the default password, empty restores it. Only a salted hash is stored."},
+  {"network/web/certificate/p384", &certificate::use_p384, 0, 1, REBOOT, "Use ECDSA P-384 instead of P-256 for the certificate, slower connections. A new certificate is generated on the next boot."},
+  {"network/web/password_hash", &auth::password_hash, 0, 255, HIDDEN | INTERNAL, "Salted hash of the web interface password, empty uses the default password"},
 
   // Real time clock configuration
   {"rtc/enable", &rtc::enable, 0, 1, REBOOT, "Keep the time using a DS3231 real time clock, if connected"},
@@ -123,6 +131,8 @@ bool Setting::hasFlag(Flags flag) const { return (flags & flag) != 0; }
 
 std::string Setting::toString() const {
   if (const auto* text = std::get_if<std::string*>(&value)) {
+    // Consumed when set, e.g. replaced by a hash, so there is nothing to show
+    if (hasFlag(TRANSIENT)) return "(write only)";
     if ((*text)->empty()) return "(empty)";
     if (hasFlag(SECRET)) return "********";
     return **text;
@@ -144,9 +154,10 @@ std::string Setting::toString() const {
 
 bool Setting::accepts(int32_t number) const {
   if (std::holds_alternative<bool*>(value)) return true;
-  // Strings are only limited in length, 0 means unlimited
+  // Strings are only limited in length, a maximum of 0 means unlimited
   if (std::holds_alternative<std::string*>(value)) {
-    return max == 0 || number <= max;
+    if (number == 0 && hasFlag(TRANSIENT)) return true;
+    return number >= min && (max == 0 || number <= max);
   }
   return number >= min && number <= max;
 }
@@ -154,8 +165,18 @@ bool Setting::accepts(int32_t number) const {
 std::string Setting::range() const {
   if (std::holds_alternative<bool*>(value)) return "on/off";
   if (std::holds_alternative<std::string*>(value)) {
-    return max > 0 ? "max " + std::to_string(max) + " chars, - to clear"
-                   : "- to clear";
+    std::string length;
+    if (min > 0 && max > 0) {
+      length = std::to_string(min) + "-" + std::to_string(max) + " chars";
+    } else if (max > 0) {
+      length = "max " + std::to_string(max) + " chars";
+    } else if (min > 0) {
+      length = "min " + std::to_string(min) + " chars";
+    }
+    // Clearing is only possible without a minimum length
+    if (hasFlag(TRANSIENT)) return length + ", - to remove";
+    if (min > 0) return length;
+    return length.empty() ? "- to clear" : length + ", - to clear";
   }
   return std::to_string(min) + "-" + std::to_string(max);
 }
@@ -164,7 +185,7 @@ bool Setting::parse(const std::string& input, std::string& error) {
   if (auto* text = std::get_if<std::string*>(&value)) {
     std::string result = input == "-" ? "" : input;
     if (!accepts(result.length())) {
-      error = "Too long, at most " + std::to_string(max) + " characters";
+      error = "Invalid length, allowed is " + range();
       return false;
     }
     **text = result;

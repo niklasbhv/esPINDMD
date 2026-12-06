@@ -1,7 +1,7 @@
 {
   "info": {
     "title": "esPINDMD SDF (Semantic Definition Format) model",
-    "version": "2026-11-20",
+    "version": "2026-12-06",
     "copyright": "Copyright 2026 Niklas Meyer. All rights reserved.",
     "license": "https://www.apache.org/licenses/LICENSE-2.0"
   },
@@ -17,7 +17,8 @@
         "#/sdfThing/esPINDMD/sdfObject/matrix",
         "#/sdfThing/esPINDMD/sdfObject/gif",
         "#/sdfThing/esPINDMD/sdfObject/clock",
-        "#/sdfThing/esPINDMD/sdfObject/firmware"
+        "#/sdfThing/esPINDMD/sdfObject/firmware",
+        "#/sdfThing/esPINDMD/sdfObject/webInterface"
       ],
       "sdfObject": {
         "matrix": {
@@ -305,6 +306,76 @@
             "install": {
               "label": "Install",
               "description": "Install the latest firmware, the device restarts on success"
+            }
+          }
+        },
+        "webInterface": {
+          "label": "Web interface",
+          "description": "Web interface for configuring and controlling the device, only served using HTTPS with a self-signed certificate generated on the device. Plain HTTP requests are redirected to HTTPS. A login is always required, the default password has to be changed on the first login unless a password was set beforehand.",
+          "sdfRequired": [
+            "#/sdfThing/esPINDMD/sdfObject/webInterface/sdfProperty/defaultPassword",
+            "#/sdfThing/esPINDMD/sdfObject/webInterface/sdfProperty/certificateFingerprint"
+          ],
+          "sdfProperty": {
+            "defaultPassword": {
+              "label": "Default password",
+              "description": "Whether the default password is still set. Until it is changed, a login can only change the password.",
+              "type": "boolean",
+              "default": true,
+              "writable": false,
+              "observable": false,
+              "nullable": false
+            },
+            "username": {
+              "label": "Username",
+              "description": "User of the web interface, changing it ends all sessions",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "default": "admin",
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            },
+            "password": {
+              "label": "Password",
+              "description": "Password of the web interface, setting it replaces the default password and ends all sessions. An empty password removes the password and restores the default one, which has to be changed on the next login. The default password itself is rejected. It is write-only: only a salted PBKDF2-HMAC-SHA256 hash is kept in the internal flash, a password set in the configuration file is replaced by null on boot.",
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 63,
+              "readable": false,
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            },
+            "certificateCurve": {
+              "label": "Certificate curve",
+              "description": "Elliptic curve of the ECDSA key of the certificate. P-384 offers more security against classical attacks, but slows down every new connection, as the device has no ECC accelerator. Changing it generates a new certificate on the next boot, the browser then asks to trust the new one.",
+              "type": "string",
+              "enum": ["P-256", "P-384"],
+              "default": "P-256",
+              "writable": true,
+              "observable": false,
+              "nullable": false
+            },
+            "certificateFingerprint": {
+              "label": "Certificate fingerprint",
+              "description": "SHA-256 fingerprint of the self-signed certificate, allows checking the certificate shown by the browser before trusting it",
+              "type": "string",
+              "pattern": "^([0-9A-F]{2}:){31}[0-9A-F]{2}$",
+              "writable": false,
+              "observable": false,
+              "nullable": true
+            }
+          },
+          "sdfAction": {
+            "resetLogin": {
+              "label": "Reset login",
+              "description": "Restore the default username and password, e.g. after forgetting the password. The password has to be changed on the next login."
+            },
+            "renewCertificate": {
+              "label": "Renew certificate",
+              "description": "Generate a new key and self-signed certificate, the device restarts and the browser asks to trust the new certificate"
             }
           }
         }

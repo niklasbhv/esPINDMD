@@ -42,6 +42,46 @@ The esPINDMD can be set up in two ways, which can also be combined:
 
 GIFs are played from the `gif` directory of the SD card, including all sub directories. The esPINDMD keeps an index of all GIFs (`.gifindex` in the root of the SD card), which is rebuilt on boot whenever the `gif` directory changed and is used to play them in random order. Setting `application/gif/random` to `off` plays them in the order of the index instead, with MQTT enabled this can also be changed using the `GIF order` select in Home Assistant. Without a SD card, the esPINDMD runs as a clock only.
 
+## Web interface
+
+Once connected to a network, the esPINDMD serves a web interface at `https://esPINDMD-xxxxxx.local` (or its IP address). It shows the state of the device, controls the display, offers all settings and the actions of the menu, and installs firmware updates.
+
+### HTTPS
+
+The web interface is only served using HTTPS, plain HTTP requests on port 80 are redirected. On the first boot, the esPINDMD generates an ECDSA P-256 key and a self-signed certificate for `esPINDMD-xxxxxx.local`, which are kept in the internal flash across reboots and updates. This takes a moment, the matrix shows `Generating HTTPS certificate` meanwhile. As the certificate is not signed by a known authority, the browser shows a warning on the first visit. Before accepting it, compare the SHA-256 fingerprint shown by the browser with the one printed on the serial console at boot and on the info screen (`i`) of the menu. The web interface shows it as well once trusted. The action `network/web/certificate/renew` generates a new certificate. Setting `network/web/certificate/p384` to `on` uses an ECDSA P-384 key instead, which is stronger against classical attacks but slows down every new connection, as the ESP32 has no ECC accelerator. A new certificate is generated on the next boot. Neither curve protects against quantum computers.
+
+### Login
+
+The web interface always requires a login. Out of the box, the user is `admin` with the password `esPINDMD`. As these are publicly known, logging in with the default password only allows choosing a new one, the web interface asks for it right away.
+
+To skip this step, set the password beforehand, either using the menu or the configuration file:
+
+```json
+"network": {
+  "web": {
+    "username": "admin",
+    "password": "a long password"
+  }
+}
+```
+
+The password is never stored. It is replaced by a salted PBKDF2-HMAC-SHA256 hash right away, which is only kept in the internal flash. A password in the `config.json` is hashed on boot and replaced by `null` in the file. The value of `password` in the file means:
+
+| Value | Effect on the next boot |
+|---|---|
+| `null` or missing | Keeps the current password |
+| `""` (empty) | Removes the password, the default password applies again and has to be changed on the next login |
+| `"..."` | Sets the password, at least 8 characters |
+
+The default password can't be set as a password. Changing the username or the password logs out all sessions, repeated failed logins lock the login for an increasing time.
+
+After forgetting the password, there are two ways to reset it:
+
+- Set `"password": ""` in the `config.json` on the SD card and reboot, the username is kept
+- Run the action `network/web/login/reset` of the menu, or set `network/web/password` to `-`. The action also restores the username `admin`.
+
+The page is embedded into the firmware. It is located in `web/index.html` and gzipped into the build by `scripts/web_assets.py`.
+
 ## Configuration
 
 The configuration is stored in the internal flash of the esPINDMD, so it is available without a SD card. A `config.json` on the SD card is imported on every boot and overrides the stored configuration, which allows editing it on a computer. Saving the configuration also updates the `config.json`. Examples for all supported platforms can be found in the [configurations](configurations) directory.

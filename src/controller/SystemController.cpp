@@ -16,10 +16,16 @@
 
 #include "SystemController.hpp"
 
+#include "update/Version.hpp"
+
 /**
  * Function used to initialize the SystemController
  */
 void SystemController::begin() {
+  // A password set in the configuration is replaced by its hash before the
+  // configuration is written anywhere
+  storage::configuration::Configuration::onLoaded(
+      []() { network::auth::Auth::applyPassword(); });
   // The configuration is loaded from the internal flash first, as it
   // contains the pins of the SD card and the matrix
   storage::configuration::Configuration::load();
@@ -55,13 +61,8 @@ void SystemController::begin() {
   }
   // setup the Wi-Fi configuration, the setup portal runs in the background
   network::wifi::PortalCallbacks callbacks;
-  callbacks.on_open = [this]() {
-    // Show how to reach the setup portal while it is open
-    display::matrix::Matrix::printLines(
-        {"Wi-Fi Setup", String("SSID: ") + _wifi->apSsid().c_str(),
-         String("Pass: ") + _wifi->apPassword().c_str(),
-         WiFi.softAPIP().toString()});
-  };
+  // Show how to reach the setup portal while it is open
+  callbacks.on_open = [this]() { showPortalScreen(); };
   callbacks.on_close = [](bool connected) {
     // Keep the credentials entered in the portal
     if (connected) storage::configuration::Configuration::save();
@@ -77,6 +78,8 @@ void SystemController::begin() {
   _ota.begin();
   // setup MQTT if enabled
   if (network::mqtt::enable) setupMqtt();
+  // setup the web interface, it starts once the network is ready
+  setupWeb();
   // setup the gif library
   _gif.begin(LITTLE_ENDIAN_PIXELS);
   // setup the configuration menu
@@ -213,136 +216,223 @@ void SystemController::setupMqtt() {
 }
 
 /**
- * Function used to set up the configuration menu and its actions
+ * Function used to create the actions shared by the serial menu and the
+ * web interface
  */
-void SystemController::setupCli() {
-  std::vector<cli::Action> actions;
+std::vector<controller::Action> SystemController::createActions() {
+  using controller::ActionResult;
+  std::vector<controller::Action> actions;
   actions.push_back(
       {"network/wifi/reset",
-       "Forget the Wi-Fi credentials and reboot into the setup portal",
-       [this]() {
+       "Forget the Wi-Fi credentials and reboot into the setup portal", true,
+       nullptr, [this](const std::string&) {
          _wifi->reset();
          storage::configuration::Configuration::save();
-         ESP.restart();
-       },
-       true});
-  actions.push_back({"update/check", "Check for a new firmware",
-                     [this]() {
-                       if (!_ota.check()) {
-                         Serial.println("Checking for a new firmware failed");
-                       } else if (_ota.updateAvailable()) {
-                         Serial.printf("Firmware %s is available\r\n",
-                                       _ota.latest().version.c_str());
-                       } else {
-                         Serial.println("The firmware is up to date");
+         requestRestart();
+         return ActionResult{true, "Forgot the Wi-Fi credentials, rebooting"};
+       }});
+  actions.push_back(
+      {"update/check", "Check for a new firmware", false, nullptr,
+       [this](const std::string&) {
+         bool ok = _ota.check();
+         if (_mqtt) _mqtt->publishUpdateState();
+         if (!ok)
+           return ActionResult{false, "Checking for a new firmware failed"};
+         if (_ota.updateAvailable()) {
+           return ActionResult{
+               true, "Firmware " + _ota.latest().version + " is available"};
+         }
+         return ActionResult{true, "The firmware is up to date"};
+       }});
+  actions.push_back({"update/install", "Install the latest firmware", true,
+                     nullptr, [this](const std::string&) {
+                       if (!_ota.updateAvailable()) {
+                         return ActionResult{
+                             false, "No update available, run check first"};
                        }
-                       if (_mqtt) _mqtt->publishUpdateState();
-                     },
-                     false});
-  actions.push_back({"update/install", "Install the latest firmware",
-                     [this]() {
-                       if (_ota.updateAvailable()) {
-                         _ota.requestInstall();
-                       } else {
-                         Serial.println(
-                             "No update available, run check "
-                             "first");
-                       }
-                     },
-                     true});
+                       _ota.requestInstall();
+                       return ActionResult{true, "Installing firmware " +
+                                                     _ota.latest().version};
+                     }});
+  actions.push_back(
+      {"network/web/login/reset",
+       "Reset the login of the web interface to the default user and "
+       "password, e.g. after forgetting the password. It has to be changed "
+       "on the next login.",
+       true, nullptr, [](const std::string&) {
+         network::auth::Auth::resetLogin();
+         storage::configuration::Configuration::save();
+         return ActionResult{true, std::string("Reset the login to ") +
+                                       network::auth::DEFAULT_USERNAME + " / " +
+                                       network::auth::DEFAULT_PASSWORD};
+       }});
+  actions.push_back(
+      {"network/web/certificate/renew",
+       "Generate a new certificate for the web interface and reboot, the "
+       "browser asks to trust the new one",
+       true, nullptr, [this](const std::string&) {
+         if (!network::certificate::Certificate::remove()) {
+           return ActionResult{false, "Failed to remove the certificate"};
+         }
+         requestRestart();
+         return ActionResult{
+             true, "Removed the certificate, rebooting to generate a new one"};
+       }});
   addClockActions(actions);
+  return actions;
+}
 
+/**
+ * Function used to apply settings that take effect immediately, invoked
+ * after a setting was changed using the serial menu or the web interface
+ */
+void SystemController::onSettingChanged(
+    const storage::settings::Setting& setting) {
+  auto* value = std::get_if<uint8_t*>(&setting.value);
+  if (value && *value == &display::matrix::brightness) {
+    display::matrix::Matrix::setBrightness(display::matrix::brightness);
+    if (_mqtt) _mqtt->publishLightState();
+  }
+  if (value && *value == &display::matrix::dimming_min) {
+    display::matrix::Matrix::setBrightness(display::matrix::brightness);
+  }
+  // Keep Home Assistant in sync with the text colour
+  if (value && (*value == &application::clock::colour_r ||
+                *value == &application::clock::colour_g ||
+                *value == &application::clock::colour_b)) {
+    if (_mqtt) _mqtt->publishLightState();
+  }
+  auto* flag = std::get_if<bool*>(&setting.value);
+  if (flag && *flag == &storage::sd::play_random) {
+    if (_mqtt) _mqtt->publishGifOrderState();
+  }
+  if (flag && *flag == &display::matrix::dimming_enable) {
+    display::matrix::Matrix::setBrightness(display::matrix::brightness);
+    if (_mqtt) _mqtt->publishAutoBrightnessState();
+  }
+  auto* text = std::get_if<std::string*>(&setting.value);
+  if (text && *text == &application::clock::ntp_timezone) {
+    application::clock::Clock::applyTimezone();
+  }
+  // Changed credentials end all sessions of the web interface
+  if (text && *text == &network::auth::password) {
+    network::auth::Auth::applyPassword();
+    network::auth::Auth::sync();
+  }
+  if (text && *text == &network::auth::username) {
+    network::auth::Auth::sync();
+  }
+}
+
+/**
+ * Function used to set up the configuration menu
+ */
+void SystemController::setupCli() {
   _cli = std::make_unique<cli::Cli>(
       [this](const storage::settings::Setting& setting) {
-        // Apply settings that take effect immediately
-        auto* value = std::get_if<uint8_t*>(&setting.value);
-        if (value && *value == &display::matrix::brightness) {
-          display::matrix::Matrix::setBrightness(display::matrix::brightness);
-          if (_mqtt) _mqtt->publishLightState();
-        }
-        if (value && *value == &display::matrix::dimming_min) {
-          display::matrix::Matrix::setBrightness(display::matrix::brightness);
-        }
-        // Keep Home Assistant in sync with the text colour
-        if (value && (*value == &application::clock::colour_r ||
-                      *value == &application::clock::colour_g ||
-                      *value == &application::clock::colour_b)) {
-          if (_mqtt) _mqtt->publishLightState();
-        }
-        auto* flag = std::get_if<bool*>(&setting.value);
-        if (flag && *flag == &storage::sd::play_random) {
-          if (_mqtt) _mqtt->publishGifOrderState();
-        }
-        if (flag && *flag == &display::matrix::dimming_enable) {
-          display::matrix::Matrix::setBrightness(display::matrix::brightness);
-          if (_mqtt) _mqtt->publishAutoBrightnessState();
-        }
-        auto* text = std::get_if<std::string*>(&setting.value);
-        if (text && *text == &application::clock::ntp_timezone) {
-          application::clock::Clock::applyTimezone();
-        }
+        onSettingChanged(setting);
       },
-      std::move(actions), [this]() { printClockInfo(); });
+      createActions(), [this]() { printDeviceInfo(); });
   _cli->begin();
 }
 
 /**
- * Function used to add the menu actions for setting and syncing the time
+ * Function used to set up the web interface
  */
-void SystemController::addClockActions(std::vector<cli::Action>& actions) {
-  cli::Action set;
-  set.path = "application/clock/set";
-  set.description = "Set the local date and time";
-  set.confirm = false;
-  set.input_hint = "2026-11-20 14:30, 14:30 or @1795000000 (UTC)";
-  set.run_with_input = [this](const std::string& input) {
-    time_t utc;
-    std::string error;
-    if (!application::clock::Clock::parse(input, utc, error)) {
-      Serial.printf("Invalid time: %s\r\n", error.c_str());
-      return;
-    }
-    bool stored = _clock->set(utc);
-    Serial.printf("Time set to %s\r\n",
-                  _clock->format("%Y-%m-%d %H:%M:%S %Z").c_str());
-    if (stored) {
-      Serial.println("Stored in the RTC, kept across reboots");
-    } else if (_rtc) {
-      Serial.println("Failed to store the time in the RTC");
-    } else {
-      Serial.println("No RTC connected, the time is lost on power loss");
-    }
-    if (application::clock::ntp_enable) {
-      Serial.println("Note: NTP is enabled and overrides it on the next sync");
-    }
+void SystemController::setupWeb() {
+  network::web::Handlers handlers;
+  handlers.get_state = [this](JsonObject state) { fillState(state); };
+  handlers.on_change = [this](const storage::settings::Setting& setting) {
+    onSettingChanged(setting);
   };
-  actions.push_back(std::move(set));
-
-  actions.push_back({"application/clock/sync",
-                     "Sync the time with the NTP server now",
-                     [this]() {
-                       if (!_clock->syncNow()) {
-                         Serial.println(
-                             "NTP is disabled, enable "
-                             "application/clock/ntp/enable first");
-                       } else if (WiFi.status() != WL_CONNECTED) {
-                         Serial.println(
-                             "Not connected to Wi-Fi, syncing as soon as "
-                             "it is connected");
-                       } else {
-                         Serial.println(
-                             "Requested a sync, check the time using the "
-                             "info (i)");
-                       }
-                     },
-                     false});
+  handlers.on_power = [this](bool on) {
+    display::matrix::Matrix::setPower(on);
+    if (_mqtt) _mqtt->publishLightState();
+  };
+  handlers.on_reboot = [this]() { requestRestart(); };
+  _web = std::make_unique<network::web::Web>(
+      std::move(handlers), createActions(), _wifi->hostname());
+  // Generating the certificate on the first boot blocks for a moment, the
+  // notice keeps the device from being mistaken for being stuck
+  bool notice_shown = false;
+  _web->begin([&notice_shown]() {
+    notice_shown = true;
+    display::matrix::Matrix::printLines(
+        {"Generating HTTPS", "certificate", "Please wait..."});
+  });
+  if (notice_shown) {
+    if (_wifi->portalActive()) {
+      showPortalScreen();
+    } else {
+      display::matrix::Matrix::printLogo();
+    }
+  }
 }
 
 /**
- * Function used to add the state of the clock and the I2C devices to the
- * info screen of the menu
+ * Function used to show how to reach the Wi-Fi setup portal
  */
-void SystemController::printClockInfo() {
+void SystemController::showPortalScreen() {
+  display::matrix::Matrix::printLines(
+      {"Wi-Fi Setup", String("SSID: ") + _wifi->apSsid().c_str(),
+       String("Pass: ") + _wifi->apPassword().c_str(),
+       WiFi.softAPIP().toString()});
+}
+
+/**
+ * Function used to add the actions for setting and syncing the time
+ */
+void SystemController::addClockActions(
+    std::vector<controller::Action>& actions) {
+  using controller::ActionResult;
+  actions.push_back(
+      {"application/clock/set", "Set the local date and time", false,
+       "2026-11-20 14:30, 14:30 or @1795000000 (UTC)",
+       [this](const std::string& input) {
+         time_t utc;
+         std::string error;
+         if (!application::clock::Clock::parse(input, utc, error)) {
+           return ActionResult{false, "Invalid time: " + error};
+         }
+         bool stored = _clock->set(utc);
+         std::string message = std::string("Time set to ") +
+                               _clock->format("%Y-%m-%d %H:%M:%S %Z").c_str() +
+                               "\n";
+         if (stored) {
+           message += "Stored in the RTC, kept across reboots";
+         } else if (_rtc) {
+           message += "Failed to store the time in the RTC";
+         } else {
+           message += "No RTC connected, the time is lost on power loss";
+         }
+         if (application::clock::ntp_enable) {
+           message +=
+               "\nNote: NTP is enabled and overrides it on the next sync";
+         }
+         return ActionResult{true, message};
+       }});
+  actions.push_back(
+      {"application/clock/sync", "Sync the time with the NTP server now", false,
+       nullptr, [this](const std::string&) {
+         if (!_clock->syncNow()) {
+           return ActionResult{false,
+                               "NTP is disabled, enable "
+                               "application/clock/ntp/enable first"};
+         }
+         if (WiFi.status() != WL_CONNECTED) {
+           return ActionResult{true,
+                               "Not connected to Wi-Fi, syncing as soon as "
+                               "it is connected"};
+         }
+         return ActionResult{true, "Requested a sync"};
+       }});
+}
+
+/**
+ * Function used to add the state of the clock, the I2C devices and the web
+ * interface to the info screen of the menu
+ */
+void SystemController::printDeviceInfo() {
   namespace clock = application::clock;
   if (_clock && _clock->synced()) {
     Serial.printf("Time:      %s (%s)\r\n",
@@ -367,6 +457,100 @@ void SystemController::printClockInfo() {
   } else {
     Serial.printf("Light:     %.1f lx\r\n", _light->lux());
   }
+  if (_web && _web->started()) {
+    Serial.printf("Web:       https://%s.local\r\n", _wifi->hostname().c_str());
+    Serial.printf("Cert:      %s\r\n", _web->certificateAlgorithm());
+    Serial.printf("           %s\r\n", _web->fingerprint().c_str());
+  } else {
+    Serial.println("Web:       Waiting for the network");
+  }
+  if (network::auth::Auth::defaultPassword()) {
+    Serial.printf("Login:     %s / %s (default, change on first login)\r\n",
+                  network::auth::username.c_str(),
+                  network::auth::DEFAULT_PASSWORD);
+  } else {
+    Serial.printf("Login:     %s\r\n", network::auth::username.c_str());
+  }
+}
+
+/**
+ * Function used to fill the state of the device shown by the web interface
+ */
+void SystemController::fillState(JsonObject state) {
+  JsonObject device = state["device"].to<JsonObject>();
+  device["version"] = ESPINDMD_VERSION;
+  device["environment"] = ESPINDMD_ENV;
+  device["hostname"] = _wifi->hostname();
+  device["mac"] = WiFi.macAddress();
+  device["uptime"] = millis() / 1000;
+  device["free_heap"] = ESP.getFreeHeap();
+
+  JsonObject wifi = state["wifi"].to<JsonObject>();
+  wifi["connected"] = WiFi.status() == WL_CONNECTED;
+  wifi["ssid"] = WiFi.SSID();
+  wifi["rssi"] = WiFi.RSSI();
+  wifi["ip"] = WiFi.localIP().toString();
+
+  JsonObject time = state["time"].to<JsonObject>();
+  time["synced"] = _clock->synced();
+  if (_clock->synced()) time["local"] = _clock->format("%Y-%m-%d %H:%M:%S %Z");
+  time["source"] = application::clock::Clock::sourceName(_clock->source());
+
+  JsonObject display = state["display"].to<JsonObject>();
+  display["on"] = display::matrix::Matrix::isOn();
+  display["brightness"] = display::matrix::brightness;
+  display["auto_brightness"] = display::matrix::dimming_enable;
+  JsonObject colour = display["colour"].to<JsonObject>();
+  colour["r"] = application::clock::colour_r;
+  colour["g"] = application::clock::colour_g;
+  colour["b"] = application::clock::colour_b;
+
+  JsonObject light = state["light"].to<JsonObject>();
+  light["connected"] = _light != nullptr;
+  if (_light) {
+    light["responding"] = _light->responding();
+    if (_light->responding()) light["lux"] = _light->lux();
+  }
+
+  JsonObject rtc = state["rtc"].to<JsonObject>();
+  rtc["connected"] = _rtc != nullptr;
+  if (_rtc) {
+    rtc["responding"] = _rtc->responding();
+    rtc["valid"] = _rtc->valid();
+    float temperature = _rtc->temperature();
+    if (!isnan(temperature)) rtc["temperature"] = temperature;
+  }
+
+  JsonObject sd = state["sd"].to<JsonObject>();
+  sd["available"] = _sd->available();
+  sd["gif_count"] = _sd->available() ? _sd->gifCount() : 0;
+  sd["random"] = storage::sd::play_random;
+
+  JsonObject mqtt = state["mqtt"].to<JsonObject>();
+  mqtt["enabled"] = network::mqtt::enable;
+  mqtt["connected"] = _mqtt && _mqtt->connected();
+
+  JsonObject update = state["update"].to<JsonObject>();
+  update["installed"] = update::ota::Ota::installedVersion();
+  update["checked"] = _ota.checked();
+  update["available"] = _ota.updateAvailable();
+  if (_ota.checked()) {
+    update["latest"] = _ota.latest().version;
+    update["release_url"] = _ota.latest().release_url;
+    update["release_summary"] = _ota.latest().release_summary;
+  }
+  update["installing"] = _ota.installing() || _ota.installRequested();
+  update["progress"] = _ota.progress();
+  update["auto"] = update::ota::auto_install;
+}
+
+/**
+ * Function used to restart the device after a short delay, which allows
+ * sending the response to the request that caused it
+ */
+void SystemController::requestRestart() {
+  _restart_requested = true;
+  _restart_requested_at = millis();
 }
 
 /**
@@ -458,6 +642,9 @@ void SystemController::systemLoop() {
   if (_cli) _cli->loop();
   if (_wifi) _wifi->loop();
   if (_mqtt) _mqtt->loop();
+  if (_web) {
+    _web->loop(WiFi.status() == WL_CONNECTED && !_wifi->portalActive());
+  }
   if (_light && _light->loop()) {
     display::matrix::Matrix::setAmbientLevel(_light->level());
     if (_mqtt) _mqtt->publishIlluminance();
@@ -476,6 +663,13 @@ void SystemController::systemLoop() {
     update::ota::Ota::confirm();
   }
   if (_ota.loop() && _mqtt) _mqtt->publishUpdateState();
+
+  if (_restart_requested &&
+      millis() - _restart_requested_at >= RESTART_DELAY_MS) {
+    if (_config_dirty) storage::configuration::Configuration::save();
+    Serial.println("SystemController: Restarting...");
+    ESP.restart();
+  }
 }
 
 /**
