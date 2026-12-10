@@ -10,14 +10,9 @@ The esPINDMD Extension Shield is an extension board for the Adafruit RGB Matrix 
 - Support for adressable LEDs
 
 This full set of features is only available when using the Adafruit Metro ESP32-S3 board.
-The Sparkfun IoT RedBoard ESP32 is missing the support for Ethernet as well as the support for sd and micro sd cards on the extension board due to limited IO capabilities.
-The board still features a onboard micro sd slot for loading GIF files.
 
 The esPINDMD can be build without this extension board, if you do not care about the above features.
 Do note that you'll be limited in your choice of board without the extension shield. The Adafruit Metro ESP32-S3 is recommended for this scenario.
-The other boards are limited:
-
-- The Sparkfun IoT RedBoard ESP32 does not work with the Adafruit RGB Matrix Shield out of the box as some pins will have to be rerouted
 
 The extension board is currently in a alpha development phase at best so do expect the features to be incomplete and to change over time.
 

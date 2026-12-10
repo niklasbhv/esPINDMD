@@ -18,8 +18,6 @@ jobs:
         environment:
           - esp32dev
           - esp32-s3-devkitm-1
-          - sparkfun_esp32_iot_redboard_8mb
-          - sparkfun_esp32_iot_redboard_16mb
           - adafruit_metro_esp32s3
 
     steps:

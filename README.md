@@ -12,7 +12,7 @@ esPINDMD is a clock and GIF player combination for playing Pinball animations.
 
 esPINDMD supports the following features:
 
-- Support for dual core ESP32 and ESP32-S3 based boards
+- Support for dual core ESP32 and ESP32-S3 based boards with PSRAM
 - Easy to assemble and setup
 - Random or sequential GIF playback
 - Wi-Fi support including support for a fully local setup
@@ -31,7 +31,7 @@ pio run -e adafruit_metro_esp32s3 -t upload       # build and flash the firmware
 pio device monitor                                # open the serial console
 ```
 
-The available environments are `esp32dev`, `sparkfun_esp32_iot_redboard_8mb`, `sparkfun_esp32_iot_redboard_16mb`, `esp32-s3-devkitm-1` and `adafruit_metro_esp32s3`. The code is formatted using `make format`.
+The available environments are `esp32dev`, `esp32-s3-devkitm-1` and `adafruit_metro_esp32s3`. `esp32dev` and `esp32-s3-devkitm-1` are generic environments for other ESP32 and ESP32-S3 boards meeting the [minimum requirements](#minimum-requirements). The code is formatted using `make format`.
 
 ## Setup the esPINDMD
 
@@ -205,12 +205,25 @@ Setting `update/allow_http` to `on` also allows plain `http` servers, e.g. a loc
 
 ## Hardware
 
-The esPINDMD is designed around but not limited to the Adafruit Metro lineup as well as the Sparkfun IoT RedBoard lineup. For the respective version of the ESP32, the following boards are officially supported:
+The esPINDMD is designed around but not limited to the Adafruit Metro lineup. The following board is officially supported:
 
-- Sparkfun IoT RedBoard ESP32 (8MB or 16MB flash)
 - Adafruit Metro ESP32-S3
 
-A dual core ESP32 with at least 8MB of flash is required, such as the ESP32 or the ESP32-S3. Single core variants like the ESP32-S2 or the ESP32-C3 are not supported. The esPINDMD splits its work between both cores: one core only renders the clock, the date and the GIFs (reading them from the SD card, decoding and drawing them), the other one runs everything else next to the Wi-Fi, e.g. the web interface, MQTT, the menu, the sensors and the updates. This way, accessing the web interface or reconnecting to MQTT doesn't make the GIFs stutter. The info screen (`i`) of the menu and the web interface show how many GIF frames were drawn late, which shows up as stutter. Saving the configuration still pauses the GIFs for a moment, as it writes to the SD card and the internal flash.
+Other boards work as well, as long as they meet the minimum requirements.
+
+### Minimum Requirements
+
+| Requirement | Minimum                                           |
+|:------------|:--------------------------------------------------|
+| Chip        | Dual core ESP32 or ESP32-S3                       |
+| Flash       | 8MB                                               |
+| PSRAM       | 2MB, e.g. an ESP32-WROVER or an ESP32-S3 `R2`/`R8` module |
+
+Single core variants like the ESP32-S2 or the ESP32-C3 are not supported, neither are boards without PSRAM, e.g. those using an ESP32-WROOM or an ESP32-S3-MINI-1 module without PSRAM. This includes the Sparkfun IoT RedBoard ESP32, which was supported by earlier releases. The esPINDMD keeps several encrypted connections open at the same time, e.g. to the web interface, to the MQTT broker and to the update server, which together with the matrix need more memory than these boards have. Their builds are no longer published, so they don't receive updates anymore.
+
+On the ESP32, the PSRAM of the module is connected to GPIO16 and GPIO17, these pins can't be used for the matrix or anything else.
+
+The esPINDMD splits its work between both cores: one core only renders the clock, the date and the GIFs (reading them from the SD card, decoding and drawing them), the other one runs everything else next to the Wi-Fi, e.g. the web interface, MQTT, the menu, the sensors and the updates. This way, accessing the web interface or reconnecting to MQTT doesn't make the GIFs stutter. The info screen (`i`) of the menu and the web interface show how many GIF frames were drawn late, which shows up as stutter. Saving the configuration still pauses the GIFs for a moment, as it writes to the SD card and the internal flash.
 
 The following pinouts are designed to be used with these boards as well as the Adafruit RGB Matrix Shield. Every other board will have the default column for its pin definitions.
 
@@ -246,10 +259,10 @@ The following pinouts are designed to be used with these boards as well as the A
 
 The optional light sensor and real time clock are connected to the I2C bus of the STEMMA QT / Qwiic port, they can be daisy chained. Both are detected on boot. The pins are set using `bus/i2c/pins/sda` and `bus/i2c/pins/scl`, if they are already used by the matrix or the SD reader, the bus is not started. Configurations of older firmware storing the pins at `sensor/light/pins` are migrated automatically.
 
-| I2C | ESP32 (IoT RedBoard) | ESP32-S3 (Metro) | Default      |
-|:---:|:--------------------:|:----------------:|:------------:|
-| SDA | GPIO21               | GPIO47           | SDA of board |
-| SCL | GPIO22               | GPIO48           | SCL of board |
+| I2C | ESP32  | ESP32-S3 (Metro) | Default      |
+|:---:|:------:|:----------------:|:------------:|
+| SDA | GPIO21 | GPIO47           | SDA of board |
+| SCL | GPIO22 | GPIO48           | SCL of board |
 
 ### Light Sensor
 
