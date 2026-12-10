@@ -115,6 +115,8 @@ summary { padding: 12px 16px; cursor: pointer; font-weight: 600; text-transform:
 .login .error { color: var(--bad); font-size: 13px; min-height: 1.2em; }
 .login .hint { margin: 0; color: var(--muted); font-size: 13px; }
 .fingerprint { font-family: ui-monospace, monospace; font-size: 11px; }
+.hint a { color: inherit; }
+header .link { color: var(--muted); font-size: 13px; }
 @media (max-width: 600px) {
   .setting { grid-template-columns: 1fr; }
   .setting .control { grid-row: auto; }
@@ -133,6 +135,7 @@ summary { padding: 12px 16px; cursor: pointer; font-weight: 600; text-transform:
     <button data-tab="settings">Settings</button>
     <button data-tab="actions">Actions</button>
   </nav>
+  <a class="link" href="/licenses">Licenses</a>
   <button class="secondary" id="logout">Log out</button>
 </header>
 <main>
@@ -195,6 +198,7 @@ summary { padding: 12px 16px; cursor: pointer; font-weight: 600; text-transform:
     <label>Password<input type="password" id="login-password" autocomplete="current-password" required></label>
     <div class="error" id="login-error"></div>
     <button type="submit" id="login-submit">Log in</button>
+    <p class="hint"><a href="/licenses">Licenses</a></p>
   </form>
   <form id="password-form" class="card hidden">
     <h2>Change the default password</h2>

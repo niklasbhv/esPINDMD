@@ -24,7 +24,7 @@
 #define ESPINDMD_VERSION "0.0.0-dev"
 #endif
 
-// PlatformIO environment the firmware was built for, e.g. esp32dev
+// PlatformIO environment the firmware was built for, e.g. adafruit_metro_esp32s3
 #ifndef ESPINDMD_ENV
 #define ESPINDMD_ENV "unknown"
 #endif

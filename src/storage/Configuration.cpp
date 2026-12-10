@@ -23,6 +23,7 @@
 
 #include "Sd.hpp"
 #include "Settings.hpp"
+#include "storage/FlashGuard.hpp"
 
 namespace storage::configuration {
 
@@ -192,6 +193,7 @@ static std::string serialize() {
 
 static bool saveToNvs(const std::string& json) {
   Preferences preferences;
+  storage::flash::Guard flash_guard;
   if (!preferences.begin(NVS_NAMESPACE, false)) {
     Serial.println("Configuration: Failed to open the internal flash");
     return false;

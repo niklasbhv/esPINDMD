@@ -13,8 +13,7 @@ jobs:
     strategy:
       matrix:
         environment:
-          - esp32dev
-          - esp32-s3-devkitm-1
+          - esp32-s3-devkitc-1
           - adafruit_metro_esp32s3
 
     steps:

@@ -27,6 +27,7 @@
 #include <memory>
 
 #include "network/TrustStore.hpp"
+#include "storage/FlashGuard.hpp"
 
 /**
  * Overrides the weak function of the Arduino core, which would otherwise mark
@@ -190,6 +191,7 @@ std::string Ota::lastInstalled() {
 
 void Ota::setLastInstalled(const std::string& version) {
   Preferences preferences;
+  storage::flash::Guard flash_guard;
   if (!preferences.begin(NVS_NAMESPACE, false)) return;
   preferences.putString(NVS_KEY_INSTALLED, version.c_str());
   preferences.end();
@@ -220,7 +222,13 @@ bool Ota::download(HTTPClient& http, const ProgressCallback& progress) {
                   _latest.size, length);
     return false;
   }
-  if (!Update.begin(length, U_FLASH)) {
+  bool begun;
+  {
+    // Erases the partition, the progress is drawn between the writes
+    storage::flash::Guard flash_guard;
+    begun = Update.begin(length, U_FLASH);
+  }
+  if (!begun) {
     Serial.printf("OTA: %s\r\n", Update.errorString());
     return false;
   }
@@ -254,7 +262,12 @@ bool Ota::download(HTTPClient& http, const ProgressCallback& progress) {
         {available, sizeof(buffer), static_cast<size_t>(length) - written});
     size_t read = stream->readBytes(buffer, chunk);
     psa_hash_update(&sha, buffer, read);
-    if (Update.write(buffer, read) != read) {
+    size_t stored;
+    {
+      storage::flash::Guard flash_guard;
+      stored = Update.write(buffer, read);
+    }
+    if (stored != read) {
       Serial.printf("OTA: %s\r\n", Update.errorString());
       break;
     }
@@ -297,7 +310,12 @@ bool Ota::download(HTTPClient& http, const ProgressCallback& progress) {
   }
 
   // Validates the image and sets it as the boot partition
-  if (!Update.end()) {
+  bool ended;
+  {
+    storage::flash::Guard flash_guard;
+    ended = Update.end();
+  }
+  if (!ended) {
     Serial.printf("OTA: %s\r\n", Update.errorString());
     return false;
   }
@@ -454,6 +472,7 @@ bool Ota::pendingConfirm() {
  */
 void Ota::confirm() {
   if (!pendingConfirm()) return;
+  storage::flash::Guard flash_guard;
   if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
     pending = 0;
     Serial.println("OTA: Confirmed the running firmware");

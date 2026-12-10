@@ -17,9 +17,49 @@
 #include "Matrix.hpp"
 
 #include "application/Clock.hpp"
+#include "display/Hub75Panel.hpp"
 #include "display/Logo.hpp"
+#include "display/Sm16380Panel.hpp"
+#include "storage/FlashGuard.hpp"
 
 namespace display::matrix {
+
+namespace {
+
+/**
+ * Stands in for a driver that failed to start, drawing is discarded
+ */
+class NullPanel : public Panel, public Adafruit_GFX {
+ public:
+  NullPanel(int16_t width, int16_t height) : Adafruit_GFX(width, height) {}
+  bool begin(const PanelConfig&) override { return true; }
+  const char* name() const override { return "none"; }
+  Adafruit_GFX& gfx() override { return *this; }
+  void clear() override {}
+  void setBrightness(uint8_t) override {}
+  void drawPixel(int16_t, int16_t, uint16_t) override {}
+};
+
+Adafruit_GFX& gfx() { return panel->gfx(); }
+
+uint16_t color565(uint8_t r, uint8_t g, uint8_t b) {
+  return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+}
+
+std::unique_ptr<Panel> createPanel() {
+  if (driver == DRIVER_SM16380) {
+    return std::make_unique<Sm16380Panel>(panel_width, panel_height);
+  }
+  return std::make_unique<Hub75Panel>();
+}
+
+}  // namespace
+
+bool validDriver(const std::string& value, std::string& error) {
+  if (value == DRIVER_HUB75 || value == DRIVER_SM16380) return true;
+  error = "Expected hub75 or sm16380";
+  return false;
+}
 
 void Matrix::begin() {
   Lock lock;
@@ -27,42 +67,46 @@ void Matrix::begin() {
 
   panel_width = panel_res_x * panel_count_x;
   panel_height = panel_res_y * panel_count_y;
-  // Only a single row of panels is supported
   panel_chain = panel_count_x * panel_count_y;
 
-  // module configuration
-  HUB75_I2S_CFG mxconfig(panel_res_x,  // module width
-                         panel_res_y,  // module height
-                         panel_chain   // chain length
-  );
-  mxconfig.gpio.r1 = pins_r1;
-  mxconfig.gpio.g1 = pins_g1;
-  mxconfig.gpio.b1 = pins_b1;
-  mxconfig.gpio.r2 = pins_r2;
-  mxconfig.gpio.g2 = pins_g2;
-  mxconfig.gpio.b2 = pins_b2;
-  mxconfig.gpio.a = pins_a;
-  mxconfig.gpio.b = pins_b;
-  mxconfig.gpio.c = pins_c;
-  mxconfig.gpio.d = pins_d;
-  mxconfig.gpio.e = pins_e;
-  mxconfig.gpio.lat = pins_lat;
-  mxconfig.gpio.oe = pins_oe;
-  mxconfig.gpio.clk = pins_clk;
-  mxconfig.clkphase = false;
-  // mxconfig.latch_blanking = 4;
-  // mxconfig.i2sspeed = HUB75_I2S_CFG::HZ_10M;
-  //  initialize the display
-  dma_display = std::make_unique<MatrixPanel_I2S_DMA>(mxconfig);
-  dma_display->begin();
-  dma_display->setBrightness8(power ? outputBrightness() : 0);
-  dma_display->clearScreen();
-  Serial.println("Matrix: Initialized the matrix component!");
+  PanelConfig config = {panel_res_x, panel_res_y, panel_count_x,
+                        panel_count_y, pins_r1,     pins_g1,
+                        pins_b1,     pins_r2,     pins_g2,
+                        pins_b2,     pins_a,      pins_b,
+                        pins_c,      pins_d,      pins_e,
+                        pins_lat,    pins_oe,     pins_clk};
+  config.scan = sm16380_scan;
+  config.shift_rows = sm16380_shift_rows;
+  config.swap_halves = sm16380_swap_halves;
+  config.reverse_chain = sm16380_reverse_chain;
+  panel = createPanel();
+  if (!panel->begin(config)) {
+    Serial.printf("Matrix: Failed to start the %s driver!\r\n",
+                  panel->name());
+    panel = std::make_unique<NullPanel>(panel_width, panel_height);
+    return;
+  }
+  // Writes to the internal flash pause the PSRAM, which some drivers
+  // stream the picture from
+  storage::flash::hooks.hold = [] { panel->flashHold(); };
+  storage::flash::hooks.release = [] { panel->flashRelease(); };
+  panel->setBrightness(power ? outputBrightness() : 0);
+  panel->clear();
+  panel->show();
+  Serial.printf("Matrix: Initialized the matrix component using the %s "
+                "driver!\r\n",
+                panel->name());
 }
 
 void Matrix::clearScreen() {
   Lock lock;
-  dma_display->clearScreen();
+  panel->clear();
+  panel->show();
+}
+
+void Matrix::show() {
+  Lock lock;
+  panel->show();
 }
 
 controller::RecursiveMutex &Matrix::mutex() {
@@ -76,7 +120,7 @@ controller::RecursiveMutex &Matrix::mutex() {
 void Matrix::setBrightness(uint8_t value) {
   Lock lock;
   brightness = value;
-  if (power) dma_display->setBrightness8(outputBrightness());
+  if (power) panel->setBrightness(outputBrightness());
 }
 
 /**
@@ -87,9 +131,9 @@ void Matrix::setAmbientLevel(uint8_t level) {
   Lock lock;
   uint8_t before = outputBrightness();
   _ambient_level = level;
-  // Changing the brightness rewrites the DMA buffers, so skip it if possible
+  // Changing the brightness rewrites the picture, so skip it if possible
   if (power && outputBrightness() != before) {
-    dma_display->setBrightness8(outputBrightness());
+    panel->setBrightness(outputBrightness());
   }
 }
 
@@ -110,10 +154,11 @@ void Matrix::setPower(bool on) {
   Lock lock;
   power = on;
   if (power) {
-    dma_display->setBrightness8(outputBrightness());
+    panel->setBrightness(outputBrightness());
   } else {
-    dma_display->clearScreen();
-    dma_display->setBrightness8(0);
+    panel->clear();
+    panel->setBrightness(0);
+    panel->show();
   }
 }
 
@@ -121,10 +166,10 @@ bool Matrix::isOn() { return power; }
 
 int8_t Matrix::prepareDeepSleep() {
   Lock lock;
-  if (dma_display) {
-    dma_display->clearScreen();
-    dma_display->setBrightness8(0);
-    dma_display->stopDMAoutput();
+  if (panel) {
+    panel->clear();
+    panel->setBrightness(0);
+    panel->stop();
   }
   if (pins_oe < 0) return -1;
   // OE is active low, high keeps the LEDs off even with floating data pins
@@ -138,12 +183,12 @@ void Matrix::setCenteredCursorPosition(const String &text) {
   int16_t x1, y1;
   uint16_t w, h;
 
-  dma_display->getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
+  gfx().getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
 
   // Center horizontally
   x = (panel_width - w) / 2;
   y = (panel_height - h) / 2 - y1;
-  dma_display->setCursor(x, y);
+  gfx().setCursor(x, y);
 }
 
 /**
@@ -153,12 +198,13 @@ void Matrix::printLogo() {
   Lock lock;
   int16_t x = (static_cast<int16_t>(panel_width) - logo::WIDTH) / 2;
   int16_t y = (static_cast<int16_t>(panel_height) - logo::HEIGHT) / 2;
-  dma_display->clearScreen();
+  panel->clear();
   // One layer per colour, the rest of the screen stays black
-  dma_display->drawBitmap(x, y, logo::WHITE_LAYER.data(), logo::WIDTH,
-                          logo::HEIGHT, logo::WHITE);
-  dma_display->drawBitmap(x, y, logo::RED_LAYER.data(), logo::WIDTH,
-                          logo::HEIGHT, logo::RED);
+  gfx().drawBitmap(x, y, logo::WHITE_LAYER.data(), logo::WIDTH, logo::HEIGHT,
+                   logo::WHITE);
+  gfx().drawBitmap(x, y, logo::RED_LAYER.data(), logo::WIDTH, logo::HEIGHT,
+                   logo::RED);
+  panel->show();
 }
 
 /**
@@ -169,23 +215,24 @@ void Matrix::printUpdateProgress(uint8_t percent) {
   uint16_t colour = textColour();
   String text = "Updating " + String(percent) + "%";
 
-  dma_display->clearScreen();
-  dma_display->setFont(nullptr);
-  dma_display->setTextSize(1);
-  dma_display->setTextColor(colour);
+  panel->clear();
+  gfx().setFont(nullptr);
+  gfx().setTextSize(1);
+  gfx().setTextColor(colour);
   int16_t x1, y1;
   uint16_t w, h;
-  dma_display->getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
-  dma_display->setCursor((panel_width - w) / 2, panel_height / 2 - h - 1);
-  dma_display->print(text);
+  gfx().getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
+  gfx().setCursor((panel_width - w) / 2, panel_height / 2 - h - 1);
+  gfx().print(text);
 
   // Progress bar below the text
   int16_t bar_x = 4;
   int16_t bar_y = panel_height / 2 + 2;
   int16_t bar_w = panel_width - 2 * bar_x;
-  dma_display->drawRect(bar_x, bar_y, bar_w, 6, colour);
-  dma_display->fillRect(bar_x + 1, bar_y + 1, (bar_w - 2) * percent / 100, 4,
+  gfx().drawRect(bar_x, bar_y, bar_w, 6, colour);
+  gfx().fillRect(bar_x + 1, bar_y + 1, (bar_w - 2) * percent / 100, 4,
                         colour);
+  panel->show();
 }
 
 /**
@@ -197,49 +244,50 @@ void Matrix::printLines(std::initializer_list<String> lines) {
   // Height of the default font
   constexpr int16_t LINE_HEIGHT = 8;
 
-  dma_display->clearScreen();
-  dma_display->setFont(nullptr);
-  dma_display->setTextSize(1);
-  dma_display->setTextWrap(false);
-  dma_display->setTextColor(textColour());
+  panel->clear();
+  gfx().setFont(nullptr);
+  gfx().setTextSize(1);
+  gfx().setTextWrap(false);
+  gfx().setTextColor(textColour());
 
   int16_t y =
       (panel_height - static_cast<int16_t>(lines.size()) * LINE_HEIGHT) / 2;
   for (const String &line : lines) {
     int16_t x1, y1;
     uint16_t w, h;
-    dma_display->getTextBounds(line, 0, 0, &x1, &y1, &w, &h);
+    gfx().getTextBounds(line, 0, 0, &x1, &y1, &w, &h);
     // Lines that are too wide start at the left edge and get cut off
     int16_t x = w < panel_width ? (panel_width - w) / 2 : 0;
-    dma_display->setCursor(x, y);
-    dma_display->print(line);
+    gfx().setCursor(x, y);
+    gfx().print(line);
     y += LINE_HEIGHT;
   }
+  panel->show();
 }
 
 void Matrix::drawPixel(int16_t x, int16_t y, uint16_t colour) {
-  dma_display->drawPixel(x, y, colour);
+  gfx().drawPixel(x, y, colour);
 }
 
 /**
  * Colour used for all text, configured by the clock colour
  */
 uint16_t Matrix::textColour() {
-  return dma_display->color565(application::clock::colour_r,
-                               application::clock::colour_g,
-                               application::clock::colour_b);
+  return color565(application::clock::colour_r, application::clock::colour_g,
+                  application::clock::colour_b);
 }
 
 /**
  * Shows a single text centered on the matrix using the given font
  */
 void Matrix::printCentered(const String &text, const GFXfont *font) {
-  dma_display->clearScreen();
-  dma_display->setFont(font);
-  dma_display->setTextSize(1);
-  dma_display->setTextColor(textColour());
+  panel->clear();
+  gfx().setFont(font);
+  gfx().setTextSize(1);
+  gfx().setTextColor(textColour());
   setCenteredCursorPosition(text);
-  dma_display->print(text);
+  gfx().print(text);
+  panel->show();
 }
 
 void Matrix::printClock(const String &time) {

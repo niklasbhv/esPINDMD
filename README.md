@@ -12,7 +12,7 @@ esPINDMD is a clock and GIF player combination for playing Pinball animations.
 
 esPINDMD supports the following features:
 
-- Support for dual core ESP32 and ESP32-S3 based boards with PSRAM
+- Support for ESP32-S3 based boards with octal PSRAM
 - Easy to assemble and setup
 - Random or sequential GIF playback
 - Wi-Fi support including support for a fully local setup
@@ -31,7 +31,7 @@ pio run -e adafruit_metro_esp32s3 -t upload       # build and flash the firmware
 pio device monitor                                # open the serial console
 ```
 
-The available environments are `esp32dev`, `esp32-s3-devkitm-1` and `adafruit_metro_esp32s3`. `esp32dev` and `esp32-s3-devkitm-1` are generic environments for other ESP32 and ESP32-S3 boards meeting the [minimum requirements](#minimum-requirements). The code is formatted using `make format`.
+The available environments are `adafruit_metro_esp32s3` and `esp32-s3-devkitc-1`. `esp32-s3-devkitc-1` is a generic environment for other ESP32-S3 boards meeting the [minimum requirements](#minimum-requirements) with 8MB of flash, e.g. those with an ESP32-S3-WROOM-1-N8R8 module. The code is formatted using `make format`.
 
 ## Setup the esPINDMD
 
@@ -56,7 +56,7 @@ With MQTT enabled, the schedule shows up in Home Assistant as the `Sleep schedul
 
 Setting `application/sleep/deep` to `on` puts the whole esPINDMD into deep sleep during the time frame instead of only turning the matrix off. **While sleeping, the device is unreachable**: the web interface, MQTT and Home Assistant can't reach or control it, Home Assistant shows it as unavailable. The web interface asks for confirmation before enabling it. To wake the device up early, disconnect and reconnect its power, it then stays awake until the next time frame starts, like after any other boot.
 
-Deep sleep needs a DS3231 real time clock. Without one, the option can't be enabled in the web interface, and a deep sleep enabled in the configuration file or the menu only turns the matrix off, the log says so. The timer of the deep sleep runs on an inaccurate internal oscillator, so the esPINDMD wakes up a little early, checks the time using the RTC without turning the matrix on and sleeps again for the rest of the time frame. Before sleeping, `Deep sleep until HH:MM` is shown on the matrix for a moment, and the output of the matrix is held off while sleeping. Whether the panel itself still draws power depends on its power supply, deep sleep only turns off the ESP32 and the LEDs.
+Deep sleep needs a DS3231 real time clock. Without one, the option can't be enabled in the web interface, and a deep sleep enabled in the configuration file or the menu only turns the matrix off, the log says so. The timer of the deep sleep runs on an inaccurate internal oscillator, so the esPINDMD wakes up a little early, checks the time using the RTC without turning the matrix on and sleeps again for the rest of the time frame. Before sleeping, `Deep sleep until HH:MM` is shown on the matrix for a moment, and the output of the matrix is held off while sleeping. Whether the panel itself still draws power depends on its power supply, deep sleep only turns off the ESP32-S3 and the LEDs.
 
 The deep sleep option is not exposed to Home Assistant, so the device can't be put out of reach without the warning.
 
@@ -87,7 +87,7 @@ Once connected to a network, the esPINDMD serves a web interface at `https://esP
 
 ### HTTPS
 
-The web interface is only served using HTTPS, plain HTTP requests on port 80 are redirected. On the first boot, the esPINDMD generates an ECDSA P-256 key and a self-signed certificate for `esPINDMD-xxxxxx.local`, which are kept in the internal flash across reboots and updates. This takes a moment, the matrix shows `Generating HTTPS certificate` meanwhile. As the certificate is not signed by a known authority, the browser shows a warning on the first visit. Before accepting it, compare the SHA-256 fingerprint shown by the browser with the one printed on the serial console at boot and on the info screen (`i`) of the menu. The web interface shows it as well once trusted. The action `network/web/certificate/renew` generates a new certificate. Setting `network/web/certificate/p384` to `on` uses an ECDSA P-384 key instead, which is stronger against classical attacks but slows down every new connection, as the ESP32 has no ECC accelerator. A new certificate is generated on the next boot. Neither curve protects against quantum computers.
+The web interface is only served using HTTPS, plain HTTP requests on port 80 are redirected. On the first boot, the esPINDMD generates an ECDSA P-256 key and a self-signed certificate for `esPINDMD-xxxxxx.local`, which are kept in the internal flash across reboots and updates. This takes a moment, the matrix shows `Generating HTTPS certificate` meanwhile. As the certificate is not signed by a known authority, the browser shows a warning on the first visit. Before accepting it, compare the SHA-256 fingerprint shown by the browser with the one printed on the serial console at boot and on the info screen (`i`) of the menu. The web interface shows it as well once trusted. The action `network/web/certificate/renew` generates a new certificate. Setting `network/web/certificate/p384` to `on` uses an ECDSA P-384 key instead, which is stronger against classical attacks but slows down every new connection, as the ESP32-S3 has no ECC accelerator. A new certificate is generated on the next boot. Neither curve protects against quantum computers.
 
 ### Login
 
@@ -213,56 +213,80 @@ Other boards work as well, as long as they meet the minimum requirements.
 
 ### Minimum Requirements
 
-| Requirement | Minimum                                           |
-|:------------|:--------------------------------------------------|
-| Chip        | Dual core ESP32 or ESP32-S3                       |
-| Flash       | 8MB                                               |
-| PSRAM       | 2MB, e.g. an ESP32-WROVER or an ESP32-S3 `R2`/`R8` module |
+| Requirement | Minimum                                                                  |
+|:------------|:-------------------------------------------------------------------------|
+| Chip        | ESP32-S3                                                                 |
+| Flash       | 8MB                                                                      |
+| PSRAM       | 8MB octal PSRAM, e.g. an ESP32-S3-WROOM-1 `N8R8`, `N16R8` or `N16R16V` module |
 
-Single core variants like the ESP32-S2 or the ESP32-C3 are not supported, neither are boards without PSRAM, e.g. those using an ESP32-WROOM or an ESP32-S3-MINI-1 module without PSRAM. This includes the Sparkfun IoT RedBoard ESP32, which was supported by earlier releases. The esPINDMD keeps several encrypted connections open at the same time, e.g. to the web interface, to the MQTT broker and to the update server, which together with the matrix need more memory than these boards have. Their builds are no longer published, so they don't receive updates anymore.
+The PSRAM has to be octal (OPI) PSRAM. The matrix is refreshed using DMA straight from frame buffers in the PSRAM, which quad (QSPI) PSRAM is too slow for, and the internal RAM is needed by Wi-Fi, the encrypted connections and the tasks. The module name tells the PSRAM: `R8` and `R16` modules of the ESP32-S3-WROOM-1 have octal PSRAM, while `R2` modules, e.g. the one of the Adafruit MatrixPortal ESP32-S3, have 2MB of quad PSRAM. Modules without `R`, e.g. the ESP32-S3-MINI-1 `N8`, have no PSRAM at all.
 
-On the ESP32, the PSRAM of the module is connected to GPIO16 and GPIO17, these pins can't be used for the matrix or anything else.
+The octal PSRAM uses GPIO35, GPIO36 and GPIO37, these pins can't be used for the matrix or anything else. On `V` modules with 1.8V flash and PSRAM, e.g. the `N16R16V`, GPIO47 and GPIO48 run at 1.8V as well.
+
+Other chips are not supported. The original ESP32, which earlier releases supported (e.g. the Sparkfun IoT RedBoard ESP32), can't refresh the matrix from the PSRAM, so the matrix and the encrypted connections of the web interface, MQTT and the update server don't fit into its internal RAM. Single core variants like the ESP32-S2 or the ESP32-C3 are not supported either. Builds for boards that are no longer supported are not published anymore, so they don't receive updates.
 
 The esPINDMD splits its work between both cores: one core only renders the clock, the date and the GIFs (reading them from the SD card, decoding and drawing them), the other one runs everything else next to the Wi-Fi, e.g. the web interface, MQTT, the menu, the sensors and the updates. This way, accessing the web interface or reconnecting to MQTT doesn't make the GIFs stutter. The info screen (`i`) of the menu and the web interface show how many GIF frames were drawn late, which shows up as stutter. Saving the configuration still pauses the GIFs for a moment, as it writes to the SD card and the internal flash.
 
 The following pinouts are designed to be used with these boards as well as the Adafruit RGB Matrix Shield. Every other board will have the default column for its pin definitions.
 
+### Panel Drivers
+
+The driver chips of the panels are set using `display/matrix/driver`, the change takes effect after a reboot:
+
+| Driver    | Panels                                                                                   |
+|:----------|:-----------------------------------------------------------------------------------------|
+| `hub75`   | Common HUB75 panels with shift register column drivers, e.g. ICN2037 or FM6126A (default) |
+| `sm16380` | HUB75 panels with SM16380 S-PWM column drivers                                           |
+
+The `hub75` driver refreshes the panels from frame buffers in the PSRAM using DMA, two 128x64 panels need about 130KB. Writing to the internal flash, e.g. when saving the configuration or installing an update, pauses the PSRAM, which may show as a short flicker.
+
+The SM16380 chips keep the picture in their own memory and generate the PWM themselves, which gives smooth gradients and no flicker on camera, but they need a driver of their own. The `sm16380` driver supports up to three 128x64 panels, arranged using `display/matrix/panel/count/x` and `display/matrix/panel/count/y`. The label of a panel usually names its scan, e.g. `P2.5-2121-128x64-64S` for 1/64. The row driver chips sit next to the SM16380 chips.
+
+| Setting                               | Description                                                                                            |
+|:--------------------------------------|:-------------------------------------------------------------------------------------------------------|
+| `display/matrix/sm16380/scan`         | Scan lines of a panel, `32` (default) or `64`                                                          |
+| `display/matrix/sm16380/shift_rows`   | `on` for shift register row drivers like the SM5368 or DP32020, `off` for decoders like the SM5166. 1/64 scan needs `on` |
+| `display/matrix/sm16380/swap_halves`  | 1/64 scan only: swaps the left and right half of each panel, if they show up swapped                   |
+| `display/matrix/sm16380/reverse_chain`| Reverses the order of chained panels, if their pictures show up swapped                                |
+
+Two panels need about 2MB of PSRAM. The scan runs from internal RAM, about 20KB with a shift register row driver and about 65KB with a decoder. It uses 4 bits per colour, so the brightness is applied by scaling the colours, which makes low brightness settings coarser than with the `hub75` driver. Their configuration is rewritten every 30 minutes, as the chips lose it on a short drop of the 5V supply, which shows as a short flash of the panel. If the driver can't start, e.g. due to an unsupported panel size, the log says so and the matrix stays dark.
+
 ### Matrix Pinout
 
-| HUB75 | ESP32  | ESP32-S3 | Default |
-|:-----:|:------:|:--------:|:-------:|
-| R1    | GPIO4  | GPIO2    |         |
-| G1    | GPIO13 | GPIO3    |         |
-| B1    | GPIO14 | GPIO4    |         |
-| R2    | GPIO16 | GPIO5    |         |
-| G2    | GPIO17 | GPIO6    |         |
-| B2    | GPIO25 | GPIO7    |         |
-| E     | NC     | NC       | NC      |
-| A     | GPIO33 | GPIO14   |         |
-| B     | GPIO32 | GPIO15   |         |
-| C     | Broken | GPIO16   |         |
-| D     | Broken | GPIO17   |         |
-| CLK   | GPIO26 | GPIO8    |         |
-| LAT   | GPIO5  | GPIO10   |         |
-| OE    | GPIO27 | GPIO9    |         |
+| HUB75 | ESP32-S3 (Metro) | Default |
+|:-----:|:----------------:|:-------:|
+| R1    | GPIO2            |         |
+| G1    | GPIO3            |         |
+| B1    | GPIO4            |         |
+| R2    | GPIO5            |         |
+| G2    | GPIO6            |         |
+| B2    | GPIO7            |         |
+| E     | NC               | NC      |
+| A     | GPIO14           |         |
+| B     | GPIO15           |         |
+| C     | GPIO16           |         |
+| D     | GPIO17           |         |
+| CLK   | GPIO8            |         |
+| LAT   | GPIO10           |         |
+| OE    | GPIO9            |         |
 
 ### SD Reader Pinout
 
-| SD Reader | ESP32  | ESP32-S3 | Default |
-|:---------:|:------:|:--------:|:-------:|
-| MISO      | GPIO23 | GPIO6    |         |
-| MOSI      | GPIO19 | GPIO5    |         |
-| CLK       | GPIO18 | GPIO7    |         |
-| CS        | GPIO5  | GPIO4    |         |
+| SD Reader | ESP32-S3 (Metro) | Default |
+|:---------:|:----------------:|:-------:|
+| MISO      | GPIO21           |         |
+| MOSI      | GPIO42           |         |
+| CLK       | GPIO39           |         |
+| CS        | GPIO45           |         |
 
 ### STEMMA QT / Qwiic Port
 
 The optional light sensor and real time clock are connected to the I2C bus of the STEMMA QT / Qwiic port, they can be daisy chained. Both are detected on boot. The pins are set using `bus/i2c/pins/sda` and `bus/i2c/pins/scl`, if they are already used by the matrix or the SD reader, the bus is not started. Configurations of older firmware storing the pins at `sensor/light/pins` are migrated automatically.
 
-| I2C | ESP32  | ESP32-S3 (Metro) | Default      |
-|:---:|:------:|:----------------:|:------------:|
-| SDA | GPIO21 | GPIO47           | SDA of board |
-| SCL | GPIO22 | GPIO48           | SCL of board |
+| I2C | ESP32-S3 (Metro) | Default      |
+|:---:|:----------------:|:------------:|
+| SDA | GPIO47           | SDA of board |
+| SCL | GPIO48           | SCL of board |
 
 ### Light Sensor
 
@@ -281,3 +305,7 @@ With MQTT enabled, the source of the time (`None`, `RTC`, `NTP` or `Manual`) sho
 ## License
 
 This project is licensed under the [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0).
+
+The web interface lists the licenses of the firmware and of all components built into it at `/licenses`, reachable without logging in, together with a link to the source code of the running version. The page is generated on every build by `scripts/web_assets.py`, which fails if a license text is missing.
+
+The `sm16380` driver is based on [SM16380_DMA](https://github.com/StubbyDevs/sm16380-esp32s3-dma) 0.2.0 by StubbyDevs, licensed under the [GPL-3.0-or-later](lib/SM16380_DMA/LICENSE). The modified copy in [lib/SM16380_DMA](lib/SM16380_DMA) is under the same license and lists the changes made to it. As the firmware includes it, the firmware as a whole is distributed under the GPL-3.0-or-later, while the esPINDMD sources themselves stay under the Apache 2.0 license.

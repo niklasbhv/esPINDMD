@@ -70,6 +70,11 @@ Setting all[] = {
   {"bus/i2c/pins/scl", &i2c::pins_scl, 0, PIN_MAX, REBOOT, "SCL pin of the STEMMA QT / Qwiic port"},
 
   // Display configuration
+  {"display/matrix/driver", &matrix::driver, 1, 16, REBOOT, "Driver chips of the panels: hub75 for common panels, sm16380 for SM16380 S-PWM panels", nullptr, nullptr, &matrix::validDriver},
+  {"display/matrix/sm16380/scan", &matrix::sm16380_scan, 32, 64, REBOOT, "SM16380 driver: scan lines of a panel, 32 or 64 (e.g. 32S or 64S on its label)"},
+  {"display/matrix/sm16380/shift_rows", &matrix::sm16380_shift_rows, 0, 1, REBOOT, "SM16380 driver: the row driver is a shift register (e.g. SM5368, DP32020), needed for 1/64 scan"},
+  {"display/matrix/sm16380/swap_halves", &matrix::sm16380_swap_halves, 0, 1, REBOOT, "SM16380 driver: swap the left and right half of each panel with 1/64 scan"},
+  {"display/matrix/sm16380/reverse_chain", &matrix::sm16380_reverse_chain, 0, 1, REBOOT, "SM16380 driver: reverse the order of the panels, if their pictures are swapped"},
   {"display/matrix/panel/resolution/x", &matrix::panel_res_x, 1, 255, REBOOT, "Horizontal pixels per panel"},
   {"display/matrix/panel/resolution/y", &matrix::panel_res_y, 1, 255, REBOOT, "Vertical pixels per panel"},
   {"display/matrix/panel/count/x", &matrix::panel_count_x, 1, 8, REBOOT, "Number of panels on the x axis"},

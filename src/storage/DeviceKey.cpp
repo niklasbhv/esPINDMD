@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "storage/FlashGuard.hpp"
+
 namespace storage::device_key {
 
 namespace {
@@ -45,9 +47,13 @@ bool loadKey(uint8_t* key, bool create) {
   if (!create) return false;
 
   esp_fill_random(key, KEY_LENGTH);
-  bool stored = preferences.begin(NVS_NAMESPACE, false) &&
-                preferences.putBytes(NVS_KEY, key, KEY_LENGTH) == KEY_LENGTH;
-  preferences.end();
+  bool stored;
+  {
+    storage::flash::Guard flash_guard;
+    stored = preferences.begin(NVS_NAMESPACE, false) &&
+             preferences.putBytes(NVS_KEY, key, KEY_LENGTH) == KEY_LENGTH;
+    preferences.end();
+  }
   if (!stored) {
     Serial.println("DeviceKey: Failed to store the device key");
     memset(key, 0, KEY_LENGTH);

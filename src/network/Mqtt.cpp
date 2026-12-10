@@ -23,6 +23,7 @@
 #include <cmath>
 
 #include "application/Sleep.hpp"
+#include "controller/MemoryTrace.hpp"
 #include "network/TrustStore.hpp"
 #include "storage/DeviceKey.hpp"
 #include "storage/Sd.hpp"
@@ -262,6 +263,7 @@ bool Mqtt::connect() {
     return false;
   }
   Serial.println("MQTT: Connected to server!");
+  controller::memory::trace("MQTT connected");
 
   publishDiscovery();
   _mqtt_client.publish(_availability_topic.c_str(), "online", true);

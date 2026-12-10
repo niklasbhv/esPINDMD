@@ -77,8 +77,8 @@ using ProgressCallback = std::function<void(uint8_t percent)>;
  *   "release_url": "https://github.com/...",
  *   "release_summary": "...",
  *   "builds": {
- *     "esp32dev": {"url": "esPINDMD-esp32dev.bin", "size": 1234,
- *                  "sha256": "..."}
+ *     "esp32-s3-devkitc-1": {"url": "esPINDMD-esp32-s3-devkitc-1.bin",
+ *                            "size": 1234, "sha256": "..."}
  *   }
  * }
  *

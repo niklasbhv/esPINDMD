@@ -129,6 +129,7 @@ class Web {
   esp_err_t handleLogin(httpd_req_t* req);
   esp_err_t handleLogout(httpd_req_t* req);
   esp_err_t handleIndex(httpd_req_t* req);
+  esp_err_t handleLicenses(httpd_req_t* req);
   esp_err_t dispatch(httpd_req_t* req);
   // Main loop
   void processJob();

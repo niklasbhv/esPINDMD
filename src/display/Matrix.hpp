@@ -17,21 +17,39 @@
 #pragma once
 
 #include <AnimatedGIF.h>
-#include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 
 #include <atomic>
 #include <memory>
+#include <string>
 
 #include "Fonts/FreeMonoBold18pt7b.h"
 #include "Fonts/FreeMonoBold9pt7b.h"
 #include "controller/RecursiveMutex.hpp"
+#include "display/Panel.hpp"
 
 namespace display::matrix {
+
+constexpr const char* DRIVER_HUB75 = "hub75";
+constexpr const char* DRIVER_SM16380 = "sm16380";
+
+// Driver of the column driver chips of the panels, see validDriver
+inline std::string driver = DRIVER_HUB75;
+// Checks the name of a driver, used by the settings
+bool validDriver(const std::string& value, std::string& error);
 
 inline uint8_t panel_res_x = 64;   // horizontal number of pixels per display
 inline uint8_t panel_res_y = 32;   // vertical number of pixels per display
 inline uint8_t panel_count_x = 2;  // number of displays on the x axis
 inline uint8_t panel_count_y = 1;  // Number of displays on the y axis
+
+// SM16380 driver only: scan lines of a panel (32 or 64), whether the row
+// driver is a shift register (e.g. SM5368, DP32020) instead of a decoder
+// (e.g. SM5166), whether the left and right half of 1/64 scan panels are
+// swapped and whether the chain order of the panels is reversed
+inline uint8_t sm16380_scan = 32;
+inline bool sm16380_shift_rows = false;
+inline bool sm16380_swap_halves = false;
+inline bool sm16380_reverse_chain = false;
 
 inline uint16_t panel_width = 0;
 inline uint16_t panel_height = 0;
@@ -61,9 +79,9 @@ inline int8_t pins_lat = 18;
 inline int8_t pins_oe = 16;
 inline int8_t pins_clk = 15;
 
-// Global instance of the dma_display
-// Needed because of a limitation of the AnimationGIF library
-inline std::unique_ptr<MatrixPanel_I2S_DMA> dma_display;
+// Driver of the panels, created by Matrix::begin. Global because of a
+// limitation of the AnimatedGIF library.
+inline std::unique_ptr<Panel> panel;
 
 class Matrix {
  private:
@@ -102,6 +120,9 @@ class Matrix {
   static void printLines(std::initializer_list<String> lines);
   static void drawPixel(int16_t x, int16_t y, uint16_t colour);
   static void drawGif(GIFDRAW* pDraw);
+  // Shows what was drawn using drawGif, the other functions show their
+  // screen themselves
+  static void show();
 
   // Disallow creating an instance of this object
   Matrix() = delete;

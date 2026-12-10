@@ -20,46 +20,46 @@ The extension board is currently in a alpha development phase at best so do expe
 
 ### Matrix Pinout
 
-| HUB75 | ESP32  | ESP32-S3 |
-|:-----:|:------:|:--------:|
-| R1    | GPIO4  | GPIO2    |
-| G1    | GPIO13 | GPIO3    |
-| B1    | GPIO14 | GPIO4    |
-| R2    | GPIO16 | GPIO5    |
-| G2    | GPIO17 | GPIO6    |
-| B2    | GPIO25 | GPIO7    |
-| E     | GPIO3  | GPIO0    |
-| A     | GPIO18 | GPIO13   |
-| B     | GPIO19 | GPIO12   |
-| C     | GPIO23 | GPIO11   |
-| D     | GPIO1  | GPIO1    |
-| CLK   | GPIO26 | GPIO8    |
-| LAT   | GPIO5  | GPIO10   |
-| OE    | GPIO27 | GPIO9    |
+| HUB75 | ESP32-S3 |
+|:-----:|:--------:|
+| R1    | GPIO2    |
+| G1    | GPIO3    |
+| B1    | GPIO4    |
+| R2    | GPIO5    |
+| G2    | GPIO6    |
+| B2    | GPIO7    |
+| E     | GPIO0    |
+| A     | GPIO13   |
+| B     | GPIO12   |
+| C     | GPIO11   |
+| D     | GPIO1    |
+| CLK   | GPIO8    |
+| LAT   | GPIO10   |
+| OE    | GPIO9    |
 
 ### SD Reader Pinout
 
-| SD Reader | ESP32 | ESP32-S3 |
-|:---------:|:-----:|:--------:|
-| MISO      | N/A   | GPIO21   |
-| MOSI      | N/A   | GPIO42   |
-| CLK       | N/A   | GPIO39   |
-| CS        | N/A   | GPIO14   |
+| SD Reader | ESP32-S3 |
+|:---------:|:--------:|
+| MISO      | GPIO21   |
+| MOSI      | GPIO42   |
+| CLK       | GPIO39   |
+| CS        | GPIO14   |
 
 ### Real Time Clock Pinout
 
-| RTC | ESP32  | ESP32-S3 |
-|:---:|:------:|:--------:|
-| SDA | GPIO21 | GPIO47   |
-| SCL | GPIO22 | GPIO48   |
+| RTC | ESP32-S3 |
+|:---:|:--------:|
+| SDA | GPIO47   |
+| SCL | GPIO48   |
 
 ### Ethernet Controller Pinpout
 
-| Ethernet Controller | ESP32 | ESP32-S3 |
-|:-------------------:|:-----:|:--------:|
-| MISO                | N/A   | GPIO1    |
-| MOSI                | N/A   | GPIO18   |
-| CLK                 | N/A   | GPIO17   |
-| CS                  | N/A   | GPIO16   |
-| INT                 | N/A   | GPIO48   |
-| RST                 | N/A   | GPIO47   |
+| Ethernet Controller | ESP32-S3 |
+|:-------------------:|:--------:|
+| MISO                | GPIO1    |
+| MOSI                | GPIO18   |
+| CLK                 | GPIO17   |
+| CS                  | GPIO16   |
+| INT                 | GPIO48   |
+| RST                 | GPIO47   |

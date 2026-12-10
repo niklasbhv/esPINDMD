@@ -18,6 +18,7 @@
 
 #include <WiFi.h>
 
+#include "network/TlsResources.hpp"
 #include "storage/Configuration.hpp"
 #include "update/Version.hpp"
 
@@ -269,6 +270,14 @@ void Cli::printInfo() {
   }
   Serial.printf("Free heap: %lu bytes\r\n",
                 static_cast<unsigned long>(ESP.getFreeHeap()));
+  network::tls::Resources tls = network::tls::read();
+  Serial.printf("TLS:       %u bytes internal RAM free (largest block %u, "
+                "lowest %u), %u PSA key slots used, %u free\r\n",
+                static_cast<unsigned>(tls.heap_free),
+                static_cast<unsigned>(tls.heap_largest),
+                static_cast<unsigned>(tls.heap_min),
+                static_cast<unsigned>(tls.slots_used),
+                static_cast<unsigned>(tls.slots_free));
   Serial.printf("Uptime:    %lu s\r\n",
                 static_cast<unsigned long>(millis() / 1000));
   if (_on_info) _on_info();

@@ -25,6 +25,8 @@
 
 #include <memory>
 
+#include "storage/FlashGuard.hpp"
+
 namespace network::certificate {
 
 namespace {
@@ -82,6 +84,7 @@ bool Certificate::begin(const std::string& hostname,
   Serial.printf("Certificate: Generated the certificate in %lu ms\r\n",
                 static_cast<unsigned long>(millis() - started));
   Preferences preferences;
+  storage::flash::Guard flash_guard;
   bool stored =
       preferences.begin(NVS_NAMESPACE, false) &&
       preferences.putString(NVS_KEY_KEY, _key_pem.c_str()) > 0 &&
@@ -97,6 +100,7 @@ bool Certificate::begin(const std::string& hostname,
 
 bool Certificate::remove() {
   Preferences preferences;
+  storage::flash::Guard flash_guard;
   if (!preferences.begin(NVS_NAMESPACE, false)) return false;
   bool ok = preferences.clear();
   preferences.end();

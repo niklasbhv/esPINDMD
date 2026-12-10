@@ -35,3 +35,4 @@
 .pio
 .vscode
 doc
+__pycache__/

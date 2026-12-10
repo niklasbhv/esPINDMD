@@ -33,6 +33,7 @@
   },
   "display": {
     "matrix": {
+      "driver": "hub75",
       "panel": {
         "resolution": {
           "x": 64,

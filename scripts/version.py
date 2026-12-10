@@ -8,26 +8,15 @@
 # rebuild of the framework and libraries.
 
 import os
-import subprocess
+import sys
 
 Import("env", "projenv")
 
-
-def get_version():
-    version = os.environ.get("ESPINDMD_VERSION")
-    if not version:
-        try:
-            version = subprocess.check_output(
-                ["git", "describe", "--tags", "--always", "--dirty"],
-                cwd=env["PROJECT_DIR"],
-                stderr=subprocess.DEVNULL,
-            ).decode().strip()
-        except (OSError, subprocess.CalledProcessError):
-            version = "0.0.0-dev"
-    return version[1:] if version.startswith("v") else version
+sys.path.insert(0, os.path.join(env["PROJECT_DIR"], "scripts"))
+from espindmd_version import get_version  # noqa: E402
 
 
-version = get_version()
+version = get_version(env["PROJECT_DIR"])
 print("esPINDMD version: " + version)
 projenv.Append(
     CPPDEFINES=[

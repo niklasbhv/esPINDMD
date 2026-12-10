@@ -16,6 +16,8 @@
 
 #include "SystemController.hpp"
 
+#include "controller/MemoryTrace.hpp"
+
 #include "update/Version.hpp"
 
 /**
@@ -40,6 +42,7 @@ void SystemController::begin() {
   // time frame on, so power cycling always brings the device back.
   _sleep.skipCurrentTimeFrame();
 
+  controller::memory::trace("boot");
   Serial.println("SystemController: Initializing the hardware components...");
   // A config.json on the SD card overrides the stored configuration
   _sd = std::make_unique<storage::sd::Sd>();
@@ -56,7 +59,9 @@ void SystemController::begin() {
   }
   delay(2000);
   // setup the matrix configuration
+  controller::memory::trace("SD card and configuration");
   display::matrix::Matrix::begin();
+  controller::memory::trace("matrix");
   display::matrix::Matrix::printLogo();
   setupI2c();
   // Index the GIFs if they changed, showing the number of indexed GIFs on
@@ -83,6 +88,7 @@ void SystemController::begin() {
   };
   _wifi = std::make_unique<network::wifi::Wifi>(std::move(callbacks));
   _wifi->begin();
+  controller::memory::trace("Wi-Fi");
   Serial.println("SystemController: Initialized the hardware components!");
   Serial.println("SystemController: Initializing the software components...");
   // setup the clock, restores the time from the RTC if available
@@ -91,8 +97,10 @@ void SystemController::begin() {
   _ota.begin();
   // setup MQTT if enabled
   if (network::mqtt::enable) setupMqtt();
+  controller::memory::trace("clock, updates and MQTT");
   // setup the web interface, it starts once the network is ready
   setupWeb();
+  controller::memory::trace("web interface setup");
   // setup the gif library
   _gif.begin(LITTLE_ENDIAN_PIXELS);
   // setup the configuration menu
@@ -787,6 +795,7 @@ bool SystemController::displayGif(const String& filename) {
       // Checked again with the matrix locked, the system task may have
       // drawn a screen in the meantime that has to stay, e.g. the update
       result = keepRendering() ? _gif.playFrame(false, &frame_ms) : -1;
+      if (result >= 0) display::matrix::Matrix::show();
     }
     if (result < 0) break;
     _rendered_frames++;
@@ -897,6 +906,7 @@ void SystemController::start() {
         }
       },
       "system", SYSTEM_STACK_SIZE, this, SYSTEM_PRIORITY, nullptr, SYSTEM_CORE);
+  controller::memory::trace("renderer and system tasks");
 }
 
 /**
