@@ -69,6 +69,9 @@ constexpr uint32_t SYSTEM_LOOP_DELAY_MS = 2;
 constexpr uint32_t LATE_FRAME_TOLERANCE_MS = 5;
 // Delay before restarting, so pending responses and messages get out
 constexpr uint32_t RESTART_DELAY_MS = 1000;
+// Time after the last change of a matrix setting until the driver restarts,
+// so changing several of them at once restarts it only once
+constexpr uint32_t MATRIX_RESTART_DELAY_MS = 1000;
 
 class SystemController {
  private:
@@ -90,6 +93,9 @@ class SystemController {
   bool _config_dirty = false;
   uint32_t _config_changed_at = 0;
   bool _restart_requested = false;
+  // Matrix settings changed, the driver restarts once they stop changing
+  bool _matrix_restart_requested = false;
+  uint32_t _matrix_changed_at = 0;
   // Set by the system task to stop the renderer, e.g. before a deep sleep
   std::atomic<bool> _render_paused{false};
   // Statistics of the renderer, frames taking longer than their duration

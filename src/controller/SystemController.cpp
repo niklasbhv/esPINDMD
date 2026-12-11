@@ -17,7 +17,6 @@
 #include "SystemController.hpp"
 
 #include "controller/MemoryTrace.hpp"
-
 #include "update/Version.hpp"
 
 /**
@@ -369,6 +368,10 @@ std::vector<controller::Action> SystemController::createActions() {
  */
 void SystemController::onSettingChanged(
     const storage::settings::Setting& setting) {
+  if (setting.hasFlag(storage::settings::MATRIX)) {
+    _matrix_restart_requested = true;
+    _matrix_changed_at = millis();
+  }
   auto* value = std::get_if<uint8_t*>(&setting.value);
   if (value && *value == &display::matrix::brightness) {
     display::matrix::Matrix::setBrightness(display::matrix::brightness);
@@ -784,6 +787,8 @@ bool SystemController::displayGif(const String& filename) {
     }
   }
   display::matrix::Matrix::clearScreen();
+  // A restarted matrix lost the previous frames, the GIF stops then
+  uint32_t generation = display::matrix::Matrix::generation;
   // Stops as soon as the matrix gets turned off or an update is requested
   while (keepRendering()) {
     uint32_t started = millis();
@@ -794,7 +799,10 @@ bool SystemController::displayGif(const String& filename) {
       display::matrix::Matrix::Lock matrix_lock;
       // Checked again with the matrix locked, the system task may have
       // drawn a screen in the meantime that has to stay, e.g. the update
-      result = keepRendering() ? _gif.playFrame(false, &frame_ms) : -1;
+      result =
+          keepRendering() && generation == display::matrix::Matrix::generation
+              ? _gif.playFrame(false, &frame_ms)
+              : -1;
       if (result >= 0) display::matrix::Matrix::show();
     }
     if (result < 0) break;
@@ -935,6 +943,12 @@ void SystemController::systemLoop() {
   if (_config_dirty && millis() - _config_changed_at >= SAVE_DELAY_MS) {
     _config_dirty = false;
     storage::configuration::Configuration::save();
+  }
+
+  if (_matrix_restart_requested &&
+      millis() - _matrix_changed_at >= MATRIX_RESTART_DELAY_MS) {
+    _matrix_restart_requested = false;
+    display::matrix::Matrix::begin();
   }
 
   // A new firmware is confirmed once it reached the network,

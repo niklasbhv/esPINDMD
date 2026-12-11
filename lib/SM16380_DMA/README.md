@@ -42,5 +42,8 @@ Changes to this copy, marked with `esPINDMD` in the code:
   row 0 differs, so each scan chain needs 4 blocks (7.4 KB) instead of a whole
   pass (59 KB at 1/64). With binary row select every block differs and the
   memory use stays as before. The words sent are unchanged.
+- `SM16380_DMA.h`, `SM16380_DMA.cpp`: `end()` and a destructor stop the LCD
+  and the DMA, release the GDMA channel and free the buffers, so the driver
+  can be replaced at runtime.
 - `test/encoder_test.cpp`: adapted to the changes above. `test/scan64_test.cpp`
   and the second test in `test/run.sh` are new.

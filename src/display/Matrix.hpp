@@ -101,7 +101,12 @@ class Matrix {
   };
   static controller::RecursiveMutex& mutex();
 
+  // Starts the driver of the panels using the settings. Called again, it
+  // replaces the running driver, e.g. after the settings changed.
   static void begin();
+  // Increased by begin(), a renderer drawing a picture in several steps,
+  // e.g. a GIF, stops once it changed
+  static inline std::atomic<uint32_t> generation{0};
   static void clearScreen();
   static void setBrightness(uint8_t value);
   static void setAmbientLevel(uint8_t level);

@@ -16,6 +16,8 @@
 
 #include "Matrix.hpp"
 
+#include <driver/gpio.h>
+
 #include "application/Clock.hpp"
 #include "display/Hub75Panel.hpp"
 #include "display/Logo.hpp"
@@ -46,6 +48,42 @@ uint16_t color565(uint8_t r, uint8_t g, uint8_t b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
 
+/**
+ * Guards the panel against being replaced while a flash write holds it,
+ * the flash hooks are invoked by other tasks without the matrix lock
+ */
+controller::RecursiveMutex &flashMutex() {
+  static controller::RecursiveMutex mutex;
+  return mutex;
+}
+
+void holdFlash() {
+  flashMutex().lock();
+  if (panel) panel->flashHold();
+}
+
+void releaseFlash() {
+  if (panel) panel->flashRelease();
+  flashMutex().unlock();
+}
+
+// Pins of the running driver, released when it is replaced
+PanelConfig active_config = {};
+
+/**
+ * Function used to disconnect the pins of the previous driver from the
+ * LCD peripheral. They become inputs with a pull-up, which keeps OE high
+ * and the LEDs off.
+ */
+void releasePins(const PanelConfig &config) {
+  const int8_t pins[] = {config.r1, config.g1,  config.b1, config.r2, config.g2,
+                         config.b2, config.a,   config.b,  config.c,  config.d,
+                         config.e,  config.lat, config.oe, config.clk};
+  for (int8_t pin : pins) {
+    if (pin >= 0) gpio_reset_pin(static_cast<gpio_num_t>(pin));
+  }
+}
+
 std::unique_ptr<Panel> createPanel() {
   if (driver == DRIVER_SM16380) {
     return std::make_unique<Sm16380Panel>(panel_width, panel_height);
@@ -57,7 +95,20 @@ std::unique_ptr<Panel> createPanel() {
 
 void Matrix::begin() {
   Lock lock;
-  Serial.println("Matrix: Initializing the matrix component...");
+  // The renderer may have drawn only part of a picture, e.g. a GIF frame
+  // that only updates what changed
+  generation++;
+  if (panel) {
+    Serial.println("Matrix: Restarting the matrix component...");
+    panel->clear();
+    panel->setBrightness(0);
+    panel->show();
+    controller::ScopedLock flash_lock(flashMutex());
+    panel.reset();
+    releasePins(active_config);
+  } else {
+    Serial.println("Matrix: Initializing the matrix component...");
+  }
 
   panel_width = panel_res_x * panel_count_x;
   panel_height = panel_res_y * panel_count_y;
@@ -72,16 +123,18 @@ void Matrix::begin() {
   config.shift_rows = sm16380_shift_rows;
   config.swap_halves = sm16380_swap_halves;
   config.reverse_chain = sm16380_reverse_chain;
+  // Writes to the internal flash pause the PSRAM, which some drivers
+  // stream the picture from
+  storage::flash::hooks.hold = holdFlash;
+  storage::flash::hooks.release = releaseFlash;
+  controller::ScopedLock flash_lock(flashMutex());
+  active_config = config;
   panel = createPanel();
   if (!panel->begin(config)) {
     Serial.printf("Matrix: Failed to start the %s driver!\r\n", panel->name());
     panel = std::make_unique<NullPanel>(panel_width, panel_height);
     return;
   }
-  // Writes to the internal flash pause the PSRAM, which some drivers
-  // stream the picture from
-  storage::flash::hooks.hold = [] { panel->flashHold(); };
-  storage::flash::hooks.release = [] { panel->flashRelease(); };
   panel->setBrightness(power ? outputBrightness() : 0);
   panel->clear();
   panel->show();

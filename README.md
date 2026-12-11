@@ -231,7 +231,7 @@ The following pinouts are designed to be used with these boards as well as the A
 
 ### Panel Drivers
 
-The driver chips of the panels are set using `display/matrix/driver`, the change takes effect after a reboot:
+The driver chips of the panels are set using `display/matrix/driver`. Changes to the driver, the panels and the pins (`display/matrix/...`) apply without a reboot, the matrix restarts a second after the last change:
 
 | Driver    | Panels                                                                                   |
 |:----------|:-----------------------------------------------------------------------------------------|

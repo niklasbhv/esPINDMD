@@ -307,6 +307,25 @@ bool SM16380Panel::begin(const SM16380Pins &pins, const SM16380Layout &layout) {
   return true;
 }
 
+// esPINDMD: tear down, waits for a running show() or flash hold first
+void SM16380Panel::end() {
+  if (!lock_) return;
+  xSemaphoreTake((SemaphoreHandle_t)lock_, portMAX_DELAY);
+  gdma_stop(CHAN);
+  LCD_CAM.lcd_user.lcd_start = 0;
+  LCD_CAM.lcd_user.lcd_update = 1;
+  LCD_CAM.lcd_user.lcd_reset = 1;
+  gdma_reset(CHAN);
+  LCD_CAM.lcd_misc.lcd_afifo_reset = 1;
+  gdma_disconnect(CHAN);
+  gdma_del_channel(CHAN);
+  dmaChan_ = nullptr;
+  running_ = false;
+  freeAll();
+  vSemaphoreDelete((SemaphoreHandle_t)lock_);
+  lock_ = nullptr;
+}
+
 void SM16380Panel::fill(uint16_t rgb444) {
   if (!fb_) return;
   for (int i = 0, n = enc_.width * enc_.height; i < n; i++) fb_[i] = rgb444;

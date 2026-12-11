@@ -42,6 +42,8 @@ enum Flags : uint8_t {
   // Only stored in the internal flash and never written to the
   // configuration file on the SD card, e.g. password hashes
   INTERNAL = 1 << 4,
+  // Restarts the matrix driver when changed, e.g. its pins
+  MATRIX = 1 << 5,
 };
 
 using Value = std::variant<bool*, uint8_t*, int8_t*, uint16_t*, std::string*>;

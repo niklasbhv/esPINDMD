@@ -67,6 +67,11 @@ class SM16380Panel {
   // False (and nothing allocated) if out of memory, no GDMA channel is free,
   // the layout has more than 3 panels, or it was already called.
   bool begin(const SM16380Pins &pins, const SM16380Layout &layout = SM16380Layout());
+  // esPINDMD: stops the LCD and the DMA and frees everything begin()
+  // allocated, including the GDMA channel. The pins stay assigned to the
+  // LCD_CAM. begin() can't be called again on the same object.
+  void end();
+  ~SM16380Panel() { end(); }
 
   int width() const { return enc_.width; }
   int height() const { return enc_.height; }
