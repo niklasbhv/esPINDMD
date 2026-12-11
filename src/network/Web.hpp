@@ -143,6 +143,7 @@ class Web {
   int handlePower(const JsonDocument& body, JsonDocument& response);
   int handleReboot(JsonDocument& response);
   int handleChangePassword(const JsonDocument& body, JsonDocument& response);
+  bool applySetting(JsonPairConst pair, std::string& error);
   bool apply(storage::settings::Setting& setting, JsonVariantConst value,
              std::string& error);
 

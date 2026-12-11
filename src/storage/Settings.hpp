@@ -74,6 +74,11 @@ struct Setting {
   // the web interface. Switches have two labels, the one for off first,
   // and keep their value as a bool, e.g. in the configuration file.
   const char* const* options = nullptr;
+  // Numbers only: additional check of the value against other settings,
+  // e.g. a pin used twice. Not applied when loading the configuration, as
+  // the order of the settings in it would matter.
+  bool (*validate_number)(const Setting& setting, int32_t value,
+                          std::string& error) = nullptr;
 
   // Name of the setting, the last segment of the path
   const char* name() const;
@@ -87,6 +92,8 @@ struct Setting {
   // Checks if a number or the length of a string is within the limits,
   // numbers also have to be one of the options
   bool accepts(int32_t number) const;
+  // Current value of a number, 0 for texts and switches
+  int32_t number() const;
   // Checks if the value is one of the options, true without options
   bool isOption(const std::string& value) const;
 };

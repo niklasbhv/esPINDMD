@@ -49,6 +49,24 @@ namespace ota = update::ota;
 constexpr int32_t PIN_MIN = -1;
 constexpr int32_t PIN_MAX = 48;
 
+/**
+ * Function used to check that a pin isn't used by another pin setting,
+ * e.g. a matrix pin by the SD card. -1 marks unused pins of the matrix.
+ */
+static bool validPin(const Setting& setting, int32_t pin, std::string& error) {
+  if (pin < 0) return true;
+  for (size_t i = 0; i < count; i++) {
+    const Setting& other = all[i];
+    if (&other == &setting || other.validate_number != &validPin) continue;
+    if (other.number() == pin) {
+      error =
+          "GPIO " + std::to_string(pin) + " is already used by " + other.path;
+      return false;
+    }
+  }
+  return true;
+}
+
 // Options of the settings with a fixed set of values
 const char* const DRIVER_OPTIONS[] = {matrix::DRIVER_HUB75,
                                       matrix::DRIVER_SM16380, nullptr};
@@ -77,8 +95,8 @@ Setting all[] = {
   {"application/sleep/deep", &sleep::deep, 0, 1, NONE, "Deep sleep the whole device instead, it is unreachable until the end. Needs a DS3231 RTC, power cycle to wake it up early."},
 
   // Bus configuration
-  {"bus/i2c/pins/sda", &i2c::pins_sda, 0, PIN_MAX, REBOOT, "SDA pin of the STEMMA QT / Qwiic port"},
-  {"bus/i2c/pins/scl", &i2c::pins_scl, 0, PIN_MAX, REBOOT, "SCL pin of the STEMMA QT / Qwiic port"},
+  {"bus/i2c/pins/sda", &i2c::pins_sda, 0, PIN_MAX, REBOOT, "SDA pin of the STEMMA QT / Qwiic port", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"bus/i2c/pins/scl", &i2c::pins_scl, 0, PIN_MAX, REBOOT, "SCL pin of the STEMMA QT / Qwiic port", nullptr, nullptr, nullptr, nullptr, &validPin},
 
   // Display configuration
   {"display/matrix/driver", &matrix::driver, 1, 16, MATRIX, "Driver chips of the panels: hub75 for common panels, sm16380 for SM16380 S-PWM panels", nullptr, nullptr, nullptr, DRIVER_OPTIONS},
@@ -90,20 +108,20 @@ Setting all[] = {
   {"display/matrix/panel/resolution/y", &matrix::panel_res_y, 1, 255, MATRIX, "Vertical pixels per panel"},
   {"display/matrix/panel/count/x", &matrix::panel_count_x, 1, 8, MATRIX, "Number of panels on the x axis"},
   {"display/matrix/panel/count/y", &matrix::panel_count_y, 1, 1, MATRIX, "Number of panels on the y axis, only 1 is supported", nullptr, nullptr, nullptr, PANEL_COUNT_Y_OPTIONS},
-  {"display/matrix/pins/r1", &matrix::pins_r1, PIN_MIN, PIN_MAX, MATRIX, "HUB75 R1 pin"},
-  {"display/matrix/pins/g1", &matrix::pins_g1, PIN_MIN, PIN_MAX, MATRIX, "HUB75 G1 pin"},
-  {"display/matrix/pins/b1", &matrix::pins_b1, PIN_MIN, PIN_MAX, MATRIX, "HUB75 B1 pin"},
-  {"display/matrix/pins/r2", &matrix::pins_r2, PIN_MIN, PIN_MAX, MATRIX, "HUB75 R2 pin"},
-  {"display/matrix/pins/g2", &matrix::pins_g2, PIN_MIN, PIN_MAX, MATRIX, "HUB75 G2 pin"},
-  {"display/matrix/pins/b2", &matrix::pins_b2, PIN_MIN, PIN_MAX, MATRIX, "HUB75 B2 pin"},
-  {"display/matrix/pins/a", &matrix::pins_a, PIN_MIN, PIN_MAX, MATRIX, "HUB75 A pin"},
-  {"display/matrix/pins/b", &matrix::pins_b, PIN_MIN, PIN_MAX, MATRIX, "HUB75 B pin"},
-  {"display/matrix/pins/c", &matrix::pins_c, PIN_MIN, PIN_MAX, MATRIX, "HUB75 C pin"},
-  {"display/matrix/pins/d", &matrix::pins_d, PIN_MIN, PIN_MAX, MATRIX, "HUB75 D pin"},
-  {"display/matrix/pins/e", &matrix::pins_e, PIN_MIN, PIN_MAX, MATRIX, "HUB75 E pin, -1 for panels without it"},
-  {"display/matrix/pins/lat", &matrix::pins_lat, PIN_MIN, PIN_MAX, MATRIX, "HUB75 LAT pin"},
-  {"display/matrix/pins/oe", &matrix::pins_oe, PIN_MIN, PIN_MAX, MATRIX, "HUB75 OE pin"},
-  {"display/matrix/pins/clk", &matrix::pins_clk, PIN_MIN, PIN_MAX, MATRIX, "HUB75 CLK pin"},
+  {"display/matrix/pins/r1", &matrix::pins_r1, PIN_MIN, PIN_MAX, MATRIX, "HUB75 R1 pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/g1", &matrix::pins_g1, PIN_MIN, PIN_MAX, MATRIX, "HUB75 G1 pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/b1", &matrix::pins_b1, PIN_MIN, PIN_MAX, MATRIX, "HUB75 B1 pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/r2", &matrix::pins_r2, PIN_MIN, PIN_MAX, MATRIX, "HUB75 R2 pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/g2", &matrix::pins_g2, PIN_MIN, PIN_MAX, MATRIX, "HUB75 G2 pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/b2", &matrix::pins_b2, PIN_MIN, PIN_MAX, MATRIX, "HUB75 B2 pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/a", &matrix::pins_a, PIN_MIN, PIN_MAX, MATRIX, "HUB75 A pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/b", &matrix::pins_b, PIN_MIN, PIN_MAX, MATRIX, "HUB75 B pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/c", &matrix::pins_c, PIN_MIN, PIN_MAX, MATRIX, "HUB75 C pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/d", &matrix::pins_d, PIN_MIN, PIN_MAX, MATRIX, "HUB75 D pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/e", &matrix::pins_e, PIN_MIN, PIN_MAX, MATRIX, "HUB75 E pin, -1 for panels without it", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/lat", &matrix::pins_lat, PIN_MIN, PIN_MAX, MATRIX, "HUB75 LAT pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/oe", &matrix::pins_oe, PIN_MIN, PIN_MAX, MATRIX, "HUB75 OE pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"display/matrix/pins/clk", &matrix::pins_clk, PIN_MIN, PIN_MAX, MATRIX, "HUB75 CLK pin", nullptr, nullptr, nullptr, nullptr, &validPin},
   {"display/matrix/brightness", &matrix::brightness, 0, 255, NONE, "Brightness of the matrix"},
   {"display/matrix/dimming/enable", &matrix::dimming_enable, 0, 1, NONE, "Dim the matrix based on the light sensor"},
   {"display/matrix/dimming/min", &matrix::dimming_min, 0, 255, NONE, "Brightness in the dark when a light sensor is connected"},
@@ -133,10 +151,10 @@ Setting all[] = {
   {"sensor/light/lux", &light::full_lux, 1, 65535, NONE, "Ambient light in lux at which the full brightness is used"},
 
   // Storage configuration
-  {"storage/sd/pins/mosi", &sd::pins_mosi, 0, PIN_MAX, REBOOT, "SD card MOSI pin"},
-  {"storage/sd/pins/miso", &sd::pins_miso, 0, PIN_MAX, REBOOT, "SD card MISO pin"},
-  {"storage/sd/pins/clk", &sd::pins_clk, 0, PIN_MAX, REBOOT, "SD card CLK pin"},
-  {"storage/sd/pins/cs", &sd::pins_cs, 0, PIN_MAX, REBOOT, "SD card CS pin"},
+  {"storage/sd/pins/mosi", &sd::pins_mosi, 0, PIN_MAX, REBOOT, "SD card MOSI pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"storage/sd/pins/miso", &sd::pins_miso, 0, PIN_MAX, REBOOT, "SD card MISO pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"storage/sd/pins/clk", &sd::pins_clk, 0, PIN_MAX, REBOOT, "SD card CLK pin", nullptr, nullptr, nullptr, nullptr, &validPin},
+  {"storage/sd/pins/cs", &sd::pins_cs, 0, PIN_MAX, REBOOT, "SD card CS pin", nullptr, nullptr, nullptr, nullptr, &validPin},
 
   // Update configuration
   {"update/url", &ota::manifest_url, 0, 255, NONE, "URL of the release manifest"},
@@ -189,6 +207,20 @@ bool Setting::accepts(int32_t number) const {
   }
   if (options) return isOption(std::to_string(number));
   return number >= min && number <= max;
+}
+
+int32_t Setting::number() const {
+  return std::visit(
+      [](auto* target) -> int32_t {
+        using T = std::remove_pointer_t<decltype(target)>;
+        if constexpr (std::is_same_v<T, std::string> ||
+                      std::is_same_v<T, bool>) {
+          return 0;
+        } else {
+          return static_cast<int32_t>(*target);
+        }
+      },
+      value);
 }
 
 bool Setting::isOption(const std::string& value) const {
@@ -278,6 +310,7 @@ bool Setting::parse(const std::string& input, std::string& error) {
     error = "Out of range, allowed is " + range();
     return false;
   }
+  if (validate_number && !validate_number(*this, number, error)) return false;
   std::visit(
       [number](auto* target) {
         using T = std::remove_pointer_t<decltype(target)>;

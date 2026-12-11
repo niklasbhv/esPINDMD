@@ -21,6 +21,8 @@
 #include <esp_https_server.h>
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 #include "controller/MemoryTrace.hpp"
 #include "network/Auth.hpp"
@@ -737,6 +739,10 @@ bool Web::apply(Setting& setting, JsonVariantConst value, std::string& error) {
             error = "Out of range, allowed is " + setting.range();
             return false;
           }
+          if (setting.validate_number &&
+              !setting.validate_number(setting, number, error)) {
+            return false;
+          }
           *target = static_cast<T>(number);
         }
         return true;
@@ -747,41 +753,67 @@ bool Web::apply(Setting& setting, JsonVariantConst value, std::string& error) {
 /**
  * Function used to change settings, valid values are applied and saved
  * even if others are rejected. The response lists the rejected ones.
+ * Rejected values are tried again as long as others were applied, as they
+ * may depend on each other, e.g. two pins that are swapped.
  */
 int Web::handleSetSettings(const JsonDocument& body, JsonDocument& response) {
-  JsonObject errors = response["errors"].to<JsonObject>();
-  bool changed = false;
+  std::vector<std::pair<JsonPairConst, std::string>> pending;
   for (JsonPairConst pair : body.as<JsonObjectConst>()) {
-    Setting* setting = nullptr;
-    for (size_t i = 0; i < storage::settings::count; i++) {
-      if (strcmp(storage::settings::all[i].path, pair.key().c_str()) == 0) {
-        setting = &storage::settings::all[i];
-        break;
+    pending.emplace_back(pair, std::string());
+  }
+  bool changed = false;
+  bool progress = true;
+  while (progress && !pending.empty()) {
+    progress = false;
+    std::vector<std::pair<JsonPairConst, std::string>> rejected;
+    for (auto& [pair, error] : pending) {
+      error.clear();
+      if (applySetting(pair, error)) {
+        changed = progress = true;
+      } else {
+        rejected.emplace_back(pair, error);
       }
     }
-    std::string error;
-    const char* unavailable = setting && _handlers.unavailable_reason
-                                  ? _handlers.unavailable_reason(*setting)
-                                  : nullptr;
-    if (!setting || setting->hasFlag(storage::settings::HIDDEN)) {
-      errors[pair.key()] = "Unknown setting";
-    } else if (unavailable &&
-               !(pair.value().is<bool>() && !pair.value().as<bool>())) {
-      // Only turning it off is allowed, e.g. after removing the hardware
-      errors[pair.key()] = unavailable;
-    } else if (!apply(*setting, pair.value(), error)) {
-      errors[pair.key()] = error;
-    } else {
-      changed = true;
-      if (setting->hasFlag(storage::settings::REBOOT)) _reboot_required = true;
-      if (_handlers.on_change) _handlers.on_change(*setting);
-    }
+    pending = std::move(rejected);
   }
 
+  JsonObject errors = response["errors"].to<JsonObject>();
+  for (const auto& [pair, error] : pending) errors[pair.key()] = error;
   bool saved = !changed || storage::configuration::Configuration::save();
   response["saved"] = saved;
   response["reboot_required"] = _reboot_required;
   return errors.size() == 0 && saved ? 200 : 400;
+}
+
+/**
+ * Function used to apply a single changed setting
+ *
+ * @return false if the setting is unknown, unavailable or the value invalid
+ */
+bool Web::applySetting(JsonPairConst pair, std::string& error) {
+  Setting* setting = nullptr;
+  for (size_t i = 0; i < storage::settings::count; i++) {
+    if (strcmp(storage::settings::all[i].path, pair.key().c_str()) == 0) {
+      setting = &storage::settings::all[i];
+      break;
+    }
+  }
+  if (!setting || setting->hasFlag(storage::settings::HIDDEN)) {
+    error = "Unknown setting";
+    return false;
+  }
+  const char* unavailable = _handlers.unavailable_reason
+                                ? _handlers.unavailable_reason(*setting)
+                                : nullptr;
+  // Only turning it off is allowed, e.g. after removing the hardware
+  if (unavailable && !(pair.value().is<bool>() && !pair.value().as<bool>())) {
+    error = unavailable;
+    return false;
+  }
+  if (!apply(*setting, pair.value(), error)) return false;
+  if (setting->hasFlag(storage::settings::REBOOT)) _reboot_required = true;
+  if (_handlers.on_change) _handlers.on_change(*setting);
+  return true;
 }
 
 int Web::handleGetActions(JsonDocument& response) {
