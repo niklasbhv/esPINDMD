@@ -32,15 +32,15 @@ namespace {
 class NullPanel : public Panel, public Adafruit_GFX {
  public:
   NullPanel(int16_t width, int16_t height) : Adafruit_GFX(width, height) {}
-  bool begin(const PanelConfig&) override { return true; }
-  const char* name() const override { return "none"; }
-  Adafruit_GFX& gfx() override { return *this; }
+  bool begin(const PanelConfig &) override { return true; }
+  const char *name() const override { return "none"; }
+  Adafruit_GFX &gfx() override { return *this; }
   void clear() override {}
   void setBrightness(uint8_t) override {}
   void drawPixel(int16_t, int16_t, uint16_t) override {}
 };
 
-Adafruit_GFX& gfx() { return panel->gfx(); }
+Adafruit_GFX &gfx() { return panel->gfx(); }
 
 uint16_t color565(uint8_t r, uint8_t g, uint8_t b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
@@ -55,12 +55,6 @@ std::unique_ptr<Panel> createPanel() {
 
 }  // namespace
 
-bool validDriver(const std::string& value, std::string& error) {
-  if (value == DRIVER_HUB75 || value == DRIVER_SM16380) return true;
-  error = "Expected hub75 or sm16380";
-  return false;
-}
-
 void Matrix::begin() {
   Lock lock;
   Serial.println("Matrix: Initializing the matrix component...");
@@ -69,20 +63,18 @@ void Matrix::begin() {
   panel_height = panel_res_y * panel_count_y;
   panel_chain = panel_count_x * panel_count_y;
 
-  PanelConfig config = {panel_res_x, panel_res_y, panel_count_x,
-                        panel_count_y, pins_r1,     pins_g1,
-                        pins_b1,     pins_r2,     pins_g2,
-                        pins_b2,     pins_a,      pins_b,
-                        pins_c,      pins_d,      pins_e,
-                        pins_lat,    pins_oe,     pins_clk};
+  PanelConfig config = {panel_res_x, panel_res_y, panel_count_x, panel_count_y,
+                        pins_r1,     pins_g1,     pins_b1,       pins_r2,
+                        pins_g2,     pins_b2,     pins_a,        pins_b,
+                        pins_c,      pins_d,      pins_e,        pins_lat,
+                        pins_oe,     pins_clk};
   config.scan = sm16380_scan;
   config.shift_rows = sm16380_shift_rows;
   config.swap_halves = sm16380_swap_halves;
   config.reverse_chain = sm16380_reverse_chain;
   panel = createPanel();
   if (!panel->begin(config)) {
-    Serial.printf("Matrix: Failed to start the %s driver!\r\n",
-                  panel->name());
+    Serial.printf("Matrix: Failed to start the %s driver!\r\n", panel->name());
     panel = std::make_unique<NullPanel>(panel_width, panel_height);
     return;
   }
@@ -93,9 +85,10 @@ void Matrix::begin() {
   panel->setBrightness(power ? outputBrightness() : 0);
   panel->clear();
   panel->show();
-  Serial.printf("Matrix: Initialized the matrix component using the %s "
-                "driver!\r\n",
-                panel->name());
+  Serial.printf(
+      "Matrix: Initialized the matrix component using the %s "
+      "driver!\r\n",
+      panel->name());
 }
 
 void Matrix::clearScreen() {
@@ -230,8 +223,7 @@ void Matrix::printUpdateProgress(uint8_t percent) {
   int16_t bar_y = panel_height / 2 + 2;
   int16_t bar_w = panel_width - 2 * bar_x;
   gfx().drawRect(bar_x, bar_y, bar_w, 6, colour);
-  gfx().fillRect(bar_x + 1, bar_y + 1, (bar_w - 2) * percent / 100, 4,
-                        colour);
+  gfx().fillRect(bar_x + 1, bar_y + 1, (bar_w - 2) * percent / 100, 4, colour);
   panel->show();
 }
 

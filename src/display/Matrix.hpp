@@ -32,10 +32,8 @@ namespace display::matrix {
 constexpr const char* DRIVER_HUB75 = "hub75";
 constexpr const char* DRIVER_SM16380 = "sm16380";
 
-// Driver of the column driver chips of the panels, see validDriver
+// Driver of the column driver chips of the panels, one of the above
 inline std::string driver = DRIVER_HUB75;
-// Checks the name of a driver, used by the settings
-bool validDriver(const std::string& value, std::string& error);
 
 inline uint8_t panel_res_x = 64;   // horizontal number of pixels per display
 inline uint8_t panel_res_y = 32;   // vertical number of pixels per display

@@ -68,18 +68,24 @@ struct Setting {
   bool (*consume)() = nullptr;
   // Strings only: additional check of the value, e.g. its format
   bool (*validate)(const std::string& value, std::string& error) = nullptr;
+  // Texts and numbers only: the only allowed values, ending with nullptr.
+  // Shown as a dropdown in the web interface.
+  const char* const* options = nullptr;
 
   // Name of the setting, the last segment of the path
   const char* name() const;
   bool hasFlag(Flags flag) const;
   // Value formatted for displaying, secrets are masked
   std::string toString() const;
-  // Allowed values formatted for displaying, e.g. "0-255"
+  // Allowed values formatted for displaying, e.g. "0-255" or "32/64"
   std::string range() const;
   // Parses and validates the input, the value is only changed on success
   bool parse(const std::string& input, std::string& error);
-  // Checks if a number or the length of a string is within the limits
+  // Checks if a number or the length of a string is within the limits,
+  // numbers also have to be one of the options
   bool accepts(int32_t number) const;
+  // Checks if the value is one of the options, true without options
+  bool isOption(const std::string& value) const;
 };
 
 // All settings of the device, in the order of the configuration file

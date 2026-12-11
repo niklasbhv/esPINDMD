@@ -49,6 +49,12 @@ namespace ota = update::ota;
 constexpr int32_t PIN_MIN = -1;
 constexpr int32_t PIN_MAX = 48;
 
+// Options of the settings with a fixed set of values
+const char* const DRIVER_OPTIONS[] = {matrix::DRIVER_HUB75,
+                                      matrix::DRIVER_SM16380, nullptr};
+const char* const SCAN_OPTIONS[] = {"32", "64", nullptr};
+const char* const PANEL_COUNT_Y_OPTIONS[] = {"1", nullptr};
+
 // clang-format off
 Setting all[] = {
   // Application configuration
@@ -70,15 +76,15 @@ Setting all[] = {
   {"bus/i2c/pins/scl", &i2c::pins_scl, 0, PIN_MAX, REBOOT, "SCL pin of the STEMMA QT / Qwiic port"},
 
   // Display configuration
-  {"display/matrix/driver", &matrix::driver, 1, 16, REBOOT, "Driver chips of the panels: hub75 for common panels, sm16380 for SM16380 S-PWM panels", nullptr, nullptr, &matrix::validDriver},
-  {"display/matrix/sm16380/scan", &matrix::sm16380_scan, 32, 64, REBOOT, "SM16380 driver: scan lines of a panel, 32 or 64 (e.g. 32S or 64S on its label)"},
+  {"display/matrix/driver", &matrix::driver, 1, 16, REBOOT, "Driver chips of the panels: hub75 for common panels, sm16380 for SM16380 S-PWM panels", nullptr, nullptr, nullptr, DRIVER_OPTIONS},
+  {"display/matrix/sm16380/scan", &matrix::sm16380_scan, 32, 64, REBOOT, "SM16380 driver: scan lines of a panel, 32 or 64 (e.g. 32S or 64S on its label)", nullptr, nullptr, nullptr, SCAN_OPTIONS},
   {"display/matrix/sm16380/shift_rows", &matrix::sm16380_shift_rows, 0, 1, REBOOT, "SM16380 driver: the row driver is a shift register (e.g. SM5368, DP32020), needed for 1/64 scan"},
   {"display/matrix/sm16380/swap_halves", &matrix::sm16380_swap_halves, 0, 1, REBOOT, "SM16380 driver: swap the left and right half of each panel with 1/64 scan"},
   {"display/matrix/sm16380/reverse_chain", &matrix::sm16380_reverse_chain, 0, 1, REBOOT, "SM16380 driver: reverse the order of the panels, if their pictures are swapped"},
   {"display/matrix/panel/resolution/x", &matrix::panel_res_x, 1, 255, REBOOT, "Horizontal pixels per panel"},
   {"display/matrix/panel/resolution/y", &matrix::panel_res_y, 1, 255, REBOOT, "Vertical pixels per panel"},
   {"display/matrix/panel/count/x", &matrix::panel_count_x, 1, 8, REBOOT, "Number of panels on the x axis"},
-  {"display/matrix/panel/count/y", &matrix::panel_count_y, 1, 1, REBOOT, "Number of panels on the y axis, only 1 is supported"},
+  {"display/matrix/panel/count/y", &matrix::panel_count_y, 1, 1, REBOOT, "Number of panels on the y axis, only 1 is supported", nullptr, nullptr, nullptr, PANEL_COUNT_Y_OPTIONS},
   {"display/matrix/pins/r1", &matrix::pins_r1, PIN_MIN, PIN_MAX, REBOOT, "HUB75 R1 pin"},
   {"display/matrix/pins/g1", &matrix::pins_g1, PIN_MIN, PIN_MAX, REBOOT, "HUB75 G1 pin"},
   {"display/matrix/pins/b1", &matrix::pins_b1, PIN_MIN, PIN_MAX, REBOOT, "HUB75 B1 pin"},
@@ -175,11 +181,28 @@ bool Setting::accepts(int32_t number) const {
     if (number == 0 && hasFlag(TRANSIENT)) return true;
     return number >= min && (max == 0 || number <= max);
   }
+  if (options) return isOption(std::to_string(number));
   return number >= min && number <= max;
+}
+
+bool Setting::isOption(const std::string& value) const {
+  if (!options) return true;
+  for (const char* const* option = options; *option; option++) {
+    if (value == *option) return true;
+  }
+  return false;
 }
 
 std::string Setting::range() const {
   if (std::holds_alternative<bool*>(value)) return "on/off";
+  if (options) {
+    std::string list;
+    for (const char* const* option = options; *option; option++) {
+      if (!list.empty()) list += "/";
+      list += *option;
+    }
+    return list;
+  }
   if (std::holds_alternative<std::string*>(value)) {
     std::string length;
     if (min > 0 && max > 0) {
@@ -202,6 +225,10 @@ bool Setting::parse(const std::string& input, std::string& error) {
     std::string result = input == "-" ? "" : input;
     if (!accepts(result.length())) {
       error = "Invalid length, allowed is " + range();
+      return false;
+    }
+    if (!isOption(result)) {
+      error = "Expected " + range();
       return false;
     }
     if (validate && !result.empty() && !validate(result, error)) return false;

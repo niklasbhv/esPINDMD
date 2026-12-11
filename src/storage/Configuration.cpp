@@ -136,6 +136,11 @@ static bool fromJson(const JsonDocument& doc) {
           }
           if constexpr (std::is_same_v<T, std::string>) {
             std::string error;
+            if (!setting.isOption(result)) {
+              Serial.printf("Configuration: Ignoring %s, allowed is %s\r\n",
+                            setting.path, setting.range().c_str());
+              return;
+            }
             if (setting.validate && !result.empty() &&
                 !setting.validate(result, error)) {
               Serial.printf("Configuration: Ignoring %s, %s\r\n", setting.path,

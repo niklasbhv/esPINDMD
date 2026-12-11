@@ -555,6 +555,12 @@ function settingRow(s) {
     };
     // The label toggles the checkbox wherever the switch is clicked
     input = el("div", {}, el("label", { className: "switch" }, [checkbox, el("span")]));
+  } else if (s.options) {
+    // Settings with a fixed set of values, kept as a number for numbers
+    input = el("select", {}, s.options.map((o) => el("option", { value: o, textContent: o })));
+    input.value = String(s.value);
+    const parse = (v) => s.type === "number" ? Number(v) : v;
+    input.onchange = () => track(s, row, parse(input.value), parse(input.value) !== s.value);
   } else if (s.type === "number") {
     input = el("input", { type: "number", min: s.min, max: s.max, value: s.value });
     input.oninput = () => track(s, row, Number(input.value), input.value !== "" && Number(input.value) !== s.value);

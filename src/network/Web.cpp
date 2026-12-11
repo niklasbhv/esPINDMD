@@ -22,8 +22,8 @@
 
 #include <algorithm>
 
-#include "network/Auth.hpp"
 #include "controller/MemoryTrace.hpp"
+#include "network/Auth.hpp"
 #include "network/TlsResources.hpp"
 #include "storage/Configuration.hpp"
 
@@ -646,6 +646,12 @@ int Web::handleGetSettings(JsonDocument& response) {
     entry["min"] = setting.min;
     entry["max"] = setting.max;
     entry["reboot"] = setting.hasFlag(storage::settings::REBOOT);
+    if (setting.options) {
+      JsonArray options = entry["options"].to<JsonArray>();
+      for (const char* const* option = setting.options; *option; option++) {
+        options.add(*option);
+      }
+    }
     if (_handlers.unavailable_reason) {
       const char* reason = _handlers.unavailable_reason(setting);
       if (reason) entry["unavailable"] = reason;
@@ -699,6 +705,10 @@ bool Web::apply(Setting& setting, JsonVariantConst value, std::string& error) {
           std::string text = value.as<const char*>();
           if (!setting.accepts(text.length())) {
             error = "Invalid length, allowed is " + setting.range();
+            return false;
+          }
+          if (!setting.isOption(text)) {
+            error = "Expected " + setting.range();
             return false;
           }
           if (setting.validate && !text.empty() &&
