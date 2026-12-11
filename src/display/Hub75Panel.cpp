@@ -20,8 +20,8 @@ namespace display::matrix {
 
 bool Hub75Panel::begin(const PanelConfig& config) {
   // Only a single row of panels is supported
-  HUB75_I2S_CFG mxconfig(config.res_x,  // module width
-                         config.res_y,  // module height
+  HUB75_I2S_CFG mxconfig(config.res_x,                    // module width
+                         config.res_y,                    // module height
                          config.count_x * config.count_y  // chain length
   );
   mxconfig.gpio.r1 = config.r1;

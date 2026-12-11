@@ -31,7 +31,9 @@ Changes to this copy, marked with `esPINDMD` in the code:
   - The scan register (register 0) is written as `0x0200 | (rows - 1)`.
   - A shift-register row driver gets a pulse per row where the binary address
     would change: B (latch) and C (data) for 3 clocks, A (shift clock) from
-    the second. C is only set on the pulse moving on to row 0.
+    the second. C is only set on the pulse moving on to row 0. The clock of
+    the pulse within the row (`shiftAt`) and whether B stays high all the time
+    (`shiftBHigh`) can be set.
   - At 1/64 scan each chip drives all 64 rows of 16 columns, so R1 G1 B1 drive
     the left half of a panel and R2 G2 B2 the right half (4 chips each).
   - The 1/32 stream with binary row select is unchanged, the upstream golden
@@ -45,5 +47,15 @@ Changes to this copy, marked with `esPINDMD` in the code:
 - `SM16380_DMA.h`, `SM16380_DMA.cpp`: `end()` and a destructor stop the LCD
   and the DMA, release the GDMA channel and free the buffers, so the driver
   can be replaced at runtime.
+- `sm16380_encoder.h`, `SM16380_DMA.h`, `SM16380_DMA.cpp`: `lanes` of
+  `SM16380Layout` for 1/64 panels where one colour lane (R1 G1 B1 or R2 G2 B2)
+  drives the full width with 8 chips instead of each lane driving one half.
+- `sm16380_encoder.h`, `SM16380_DMA.h`, `SM16380_DMA.cpp`: two more register
+  sets for 1/64 panels, set using `registers` of `SM16380Layout`. Their
+  values are the SM16380SH profiles regtype58 ("P2.5 - SM16380SH - HX6158 -
+  1/64") and regtype64 ("P2.5 - SM16380SH - HX6158H - 1/64") of
+  [kingdo9/rpi-rgb-led-matrix_pwm_experiment](https://github.com/kingdo9/rpi-rgb-led-matrix_pwm_experiment)
+  (`lib/spwm/registertest/data/sm16380sh.profiles`), where the default set is
+  regtype2.
 - `test/encoder_test.cpp`: adapted to the changes above. `test/scan64_test.cpp`
   and the second test in `test/run.sh` are new.

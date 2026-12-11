@@ -47,6 +47,26 @@ inline uint8_t panel_count_y = 1;  // Number of displays on the y axis
 inline uint8_t sm16380_scan = 32;
 inline bool sm16380_shift_rows = false;
 inline bool sm16380_swap_halves = false;
+// SM16380 driver, 1/64 scan only: which colour lanes drive which columns,
+// split (R1 G1 B1 the left, R2 G2 B2 the right half), first or second
+// (R1 G1 B1 or R2 G2 B2 the full width)
+constexpr const char* LANES_SPLIT = "split";
+constexpr const char* LANES_FIRST = "first";
+constexpr const char* LANES_SECOND = "second";
+inline std::string sm16380_lanes = LANES_SPLIT;
+// SM16380 driver, shift-register row drivers only: the clock of a row
+// (0-228 of 232) at which the next row is selected, and whether B is only
+// high while selecting (pulse) or all the time (high)
+inline uint8_t sm16380_row_shift = 204;
+constexpr const char* ROW_B_PULSE = "pulse";
+constexpr const char* ROW_B_HIGH = "high";
+inline std::string sm16380_row_b = ROW_B_PULSE;
+// SM16380 driver: register set of the chips, default (1/32 panels), hx6158
+// or hx6158h (P2.5 1/64 panels with these row drivers)
+constexpr const char* REGISTERS_DEFAULT = "default";
+constexpr const char* REGISTERS_HX6158 = "hx6158";
+constexpr const char* REGISTERS_HX6158H = "hx6158h";
+inline std::string sm16380_registers = REGISTERS_DEFAULT;
 inline bool sm16380_reverse_chain = false;
 
 inline uint16_t panel_width = 0;
@@ -140,6 +160,10 @@ class Matrix {
   static void printLogo();
   static void printUpdateProgress(uint8_t percent);
   static void printLines(std::initializer_list<String> lines);
+  // Shows each 64 pixel wide block in its own colour with its number, and
+  // black lines every 16 columns and every 16 rows, to find out how the
+  // panels are wired
+  static void printTestPattern();
   static void drawPixel(int16_t x, int16_t y, uint16_t colour);
   static void drawGif(GIFDRAW* pDraw);
   // Shows what was drawn using drawGif, the other functions show their

@@ -49,7 +49,15 @@ struct SM16380Layout {
   // needs a shift-register row driver (SM5368, DP32020).
   uint8_t scan = 32;
   sm16380::RowSelect rowSelect = sm16380::RowSelect::Binary;
-  // esPINDMD: 1/64 scan, R1 G1 B1 drive the left half, true swaps the halves
+  // esPINDMD: 1/64 scan, which lanes drive which columns, see sm16380::Lanes,
+  // and with Split whether R1 G1 B1 drive the right half instead of the left
+  sm16380::Lanes lanes = sm16380::Lanes::Split;
+  // esPINDMD: shift-register row drivers, the clock of a row (0..228) at which
+  // the next row is selected, and whether B stays high, see sm16380::Encoder
+  int shiftAt = sm16380::ROW_CLKS - sm16380::LOOK_BEHIND;
+  bool shiftBHigh = false;
+  // esPINDMD: register set of the chip config, see sm16380::Registers
+  sm16380::Registers registers = sm16380::Registers::Default;
   bool swapHalves = false;
 };
 

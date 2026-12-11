@@ -122,6 +122,10 @@ void Matrix::begin() {
   config.scan = sm16380_scan;
   config.shift_rows = sm16380_shift_rows;
   config.swap_halves = sm16380_swap_halves;
+  config.lanes = sm16380_lanes.c_str();
+  config.row_shift = sm16380_row_shift;
+  config.row_b_high = sm16380_row_b == ROW_B_HIGH;
+  config.registers = sm16380_registers.c_str();
   config.reverse_chain = sm16380_reverse_chain;
   // Writes to the internal flash pause the PSRAM, which some drivers
   // stream the picture from
@@ -306,6 +310,33 @@ void Matrix::printLines(std::initializer_list<String> lines) {
     gfx().setCursor(x, y);
     gfx().print(line);
     y += LINE_HEIGHT;
+  }
+  panel->show();
+}
+
+void Matrix::printTestPattern() {
+  Lock lock;
+  constexpr int16_t BLOCK = 64;
+  const uint16_t colours[] = {color565(255, 0, 0), color565(0, 255, 0),
+                              color565(0, 0, 255), color565(255, 255, 255)};
+  panel->clear();
+  for (int16_t block = 0; block * BLOCK < panel_width; block++) {
+    gfx().fillRect(block * BLOCK, 0, BLOCK, panel_height, colours[block % 4]);
+  }
+  // Chip boundaries every 16 columns, rows 8, 24, 40, ... so a missing row
+  // in the middle of a panel stays visible
+  for (int16_t x = 0; x < panel_width; x += 16) {
+    gfx().drawFastVLine(x, 0, panel_height, 0);
+  }
+  for (int16_t y = 8; y < panel_height; y += 16) {
+    gfx().drawFastHLine(0, y, panel_width, 0);
+  }
+  gfx().setFont(nullptr);
+  gfx().setTextSize(2);
+  gfx().setTextColor(0);
+  for (int16_t block = 0; block * BLOCK < panel_width; block++) {
+    gfx().setCursor(block * BLOCK + 4, 12);
+    gfx().print(block + 1);
   }
   panel->show();
 }

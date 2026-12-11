@@ -36,8 +36,12 @@ struct PanelConfig {
   // SM16380 driver only, see Matrix.hpp
   uint8_t scan = 32;
   bool shift_rows = false;
+  const char* lanes = "split";
   bool swap_halves = false;
   bool reverse_chain = false;
+  uint8_t row_shift = 204;
+  bool row_b_high = false;
+  const char* registers = "default";
 };
 
 /**

@@ -18,6 +18,10 @@
 
 #include <esp_heap_caps.h>
 
+#include <string>
+
+#include "display/Matrix.hpp"
+
 namespace display::matrix {
 
 Sm16380Panel::Sm16380Panel(int16_t width, int16_t height)
@@ -54,10 +58,9 @@ bool Sm16380Panel::begin(const PanelConfig& config) {
     return false;
   }
 
-  SM16380Pins pins = {config.r1, config.g1, config.b1, config.r2,
-                      config.g2, config.b2, config.a,  config.b,
-                      config.c,  config.d,  config.e,  config.lat,
-                      config.oe, config.clk};
+  SM16380Pins pins = {config.r1, config.g1,  config.b1, config.r2, config.g2,
+                      config.b2, config.a,   config.b,  config.c,  config.d,
+                      config.e,  config.lat, config.oe, config.clk};
   SM16380Layout layout;
   layout.panelsX = config.count_x;
   layout.panelsY = config.count_y;
@@ -65,7 +68,19 @@ bool Sm16380Panel::begin(const PanelConfig& config) {
   layout.rowSelect = config.shift_rows ? sm16380::RowSelect::ShiftRegister
                                        : sm16380::RowSelect::Binary;
   layout.swapHalves = config.swap_halves;
+  std::string lanes = config.lanes ? config.lanes : LANES_SPLIT;
+  layout.lanes = lanes == LANES_FIRST    ? sm16380::Lanes::First
+                 : lanes == LANES_SECOND ? sm16380::Lanes::Second
+                                         : sm16380::Lanes::Split;
   layout.firstShiftIsFar = !config.reverse_chain;
+  layout.shiftAt = config.row_shift;
+  layout.shiftBHigh = config.row_b_high;
+  std::string registers =
+      config.registers ? config.registers : REGISTERS_DEFAULT;
+  layout.registers = registers == REGISTERS_HX6158 ? sm16380::Registers::Hx6158
+                     : registers == REGISTERS_HX6158H
+                         ? sm16380::Registers::Hx6158H
+                         : sm16380::Registers::Default;
   if (config.scan == 64 && !config.shift_rows) {
     Serial.println(
         "Matrix: 1/64 scan needs a shift register row driver, set "
@@ -77,6 +92,19 @@ bool Sm16380Panel::begin(const PanelConfig& config) {
         "Matrix: Failed to start the SM16380 driver, out of memory?");
     return false;
   }
+  // Chips per colour lane of a panel, each drives 16 columns of all rows
+  int lane_chips = config.scan * 2 == sm16380::PANEL_H     ? 8
+                   : layout.lanes == sm16380::Lanes::Split ? 4
+                                                           : 8;
+  Serial.printf(
+      "Matrix: SM16380 %dx%d, %d panel(s), 1/%d scan, %s row driver, lanes "
+      "%s (%d chips per lane and panel, %d in the chain), registers %s, row "
+      "shift %u, row B %s, %s chain order\r\n",
+      _panel.width(), _panel.height(), config.count_x * config.count_y,
+      config.scan, config.shift_rows ? "shift register" : "decoder",
+      lanes.c_str(), lane_chips, lane_chips * config.count_x * config.count_y,
+      registers.c_str(), config.row_shift, config.row_b_high ? "high" : "pulse",
+      config.reverse_chain ? "reversed" : "normal");
   return true;
 }
 

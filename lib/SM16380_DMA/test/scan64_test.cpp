@@ -25,9 +25,10 @@ struct Setup {
   Encoder e;
   std::vector<uint16_t> fb, buf;
   Stream s;
-  Setup(int px, bool swap) {
+  Setup(int px, bool swap, Lanes lanes = Lanes::Split) {
     e.rows = 64;
     e.rowSelect = RowSelect::ShiftRegister;
+    e.laneLayout = lanes;
     e.swapHalves = swap;
     e.setLayout(px, 1, Corner::TopLeft, false);
     fb.resize(e.width * e.height);
@@ -48,9 +49,10 @@ static std::vector<uint16_t> edges(const Stream &s, size_t from, size_t to) {
   return r;
 }
 
-static void checkLayout(int px, bool swap) {
-  Setup t(px, swap);
-  CHECK(t.e.laneChips == 4, "lane chips %d", t.e.laneChips);
+static void checkLayout(int px, bool swap, Lanes lanes = Lanes::Split) {
+  Setup t(px, swap, lanes);
+  const int chips = lanes == Lanes::Split ? 4 : 8;
+  CHECK(t.e.laneChips == chips, "lane chips %d", t.e.laneChips);
   t.e.upload(false);
   CHECK(!t.e.overflow, "overflow");
   std::vector<uint16_t> ed = edges(t.s, 0, t.s.n);
@@ -71,26 +73,35 @@ static void checkLayout(int px, bool swap) {
           bool latch = (w & BUS_LAT) != 0;
           if (latch != (c == t.e.chainChips - 1 && bit == 0)) bad++;
         }
-        // Where this chip sits: panel, then the chip within its half
-        int panel = px - 1 - c / 4;
-        int x = panel * PANEL_W + (c % 4) * 16 + slot;
+        // Where this chip sits: panel, then the chip within its half (or
+        // within the whole width with a single lane)
+        int panel = px - 1 - c / chips;
+        int x = panel * PANEL_W + (c % chips) * 16 + slot;
         int left = x, right = x + PANEL_W / 2;
         if (swap) std::swap(left, right);
         uint16_t p1 = t.fb[y * t.e.width + left], p2 = t.fb[y * t.e.width + right];
+        if (lanes == Lanes::First) p1 = t.fb[y * t.e.width + x], p2 = 0;
+        if (lanes == Lanes::Second) p1 = 0, p2 = t.fb[y * t.e.width + x];
         uint16_t want[6] = {(uint16_t)(((p1 >> 8) & 15) << 9), (uint16_t)(((p1 >> 4) & 15) << 9),
                             (uint16_t)((p1 & 15) << 9),        (uint16_t)(((p2 >> 8) & 15) << 9),
                             (uint16_t)(((p2 >> 4) & 15) << 9), (uint16_t)((p2 & 15) << 9)};
         for (int l = 0; l < 6; l++)
           if (lane[l] != want[l]) bad++;
       }
-  CHECK(bad == 0, "%dx1%s: %d wrong pixel words or latches", px, swap ? " swapped" : "", bad);
-  printf("%dx1%s, 1/64: every chip's pixels checked\n", px, swap ? " swapped" : "");
+  const char *name = lanes == Lanes::First    ? " first lane"
+                     : lanes == Lanes::Second ? " second lane"
+                     : swap                   ? " swapped"
+                                              : "";
+  CHECK(bad == 0, "%dx1%s: %d wrong pixel words or latches", px, name, bad);
+  printf("%dx1%s, 1/64: every chip's pixels checked\n", px, name);
 }
 
 // The scan of whole passes: one OE pulse and one row select pulse per row,
 // the data bit C only on the pulse that starts over at row 0
-static void checkScan() {
+static void checkScan(int shiftAt = ROW_CLKS - LOOK_BEHIND, bool bHigh = false) {
   Setup t(1, false);
+  t.e.shiftAt = shiftAt;
+  t.e.shiftBHigh = bHigh;
   t.e.upload(false);
   size_t from = t.s.n;
   for (int pass = 0; pass < 3; pass++) t.e.scanPass();
@@ -115,8 +126,22 @@ static void checkScan() {
   CHECK(tokens == 3, "row 0 tokens %d", tokens);
   for (size_t i = 1; i < tokenAt.size(); i++)
     CHECK(tokenAt[i] - tokenAt[i - 1] == (size_t)64 * ROW_CLKS, "token period %zu", tokenAt[i] - tokenAt[i - 1]);
+  int bLow = 0;
+  for (uint16_t w : ed) bLow += !(w & BUS_B);
   CHECK(binary == 0, "%d clocks with stray address lines", binary);
-  printf("1/64 scan: %d OE pulses, %d row shifts, %d row 0 tokens in 3 passes\n", oe, a, tokens);
+  CHECK(!bHigh || bLow == 0, "B low on %d clocks, expected high all the time", bLow);
+  // The shift happens at the configured clock of the row: OE pulses start
+  // rows, so count the clocks from the last OE pulse to each A edge
+  int wrongAt = 0;
+  size_t lastOe = 0;
+  for (size_t i = 1; i < ed.size(); i++) {
+    if ((ed[i] & BUS_OE) && !(ed[i - 1] & BUS_OE)) lastOe = i;
+    // A rises one clock after the pulse starts
+    if ((ed[i] & BUS_A) && !(ed[i - 1] & BUS_A) && lastOe && (int)(i - lastOe) != shiftAt + 1) wrongAt++;
+  }
+  CHECK(wrongAt == 0, "%d row shifts not at clock %d of their row", wrongAt, shiftAt);
+  printf("1/64 scan, shift at %d%s: %d OE pulses, %d row shifts, %d row 0 tokens in 3 passes\n", shiftAt,
+         bHigh ? ", B high" : "", oe, a, tokens);
 }
 
 // A continuous upload is padded to whole passes, so the scan state repeats
@@ -183,15 +208,52 @@ static void checkConfig() {
   printf("1/64: scan register 0x%04x\n", r);
 }
 
+// The words of register i of a config, R G B as written to the first lanes
+static void configWords(Registers registers, int i, uint16_t &r, uint16_t &g, uint16_t &b) {
+  Setup t(1, false);
+  t.e.registers = registers;
+  t.e.config();
+  std::vector<uint16_t> ed = edges(t.s, 0, t.s.n);
+  size_t n = t.e.chainChips * 16, perReg = 1 + 3 + 8 + 14 + 8 + 6 * (n + 8);
+  size_t at = i * perReg + 1 + 3 + 8 + 14 + 8 + 2 * (n + 8);
+  r = g = b = 0;
+  for (int k = 0; k < 16; k++) {
+    r = r << 1 | (ed[at + k] & 1);
+    g = g << 1 | ((ed[at + k] >> 1) & 1);
+    b = b << 1 | ((ed[at + k] >> 2) & 1);
+  }
+}
+
+// The register sets of 1/64 panels go out instead of the 1/32 defaults
+static void checkRegisterSets() {
+  uint16_t r, g, b;
+  configWords(Registers::Default, 13, r, g, b);
+  CHECK(r == 0x0f00 && g == 0x0f00 && b == 0x0f00, "default register 0x0f: %04x %04x %04x", r, g, b);
+  configWords(Registers::Hx6158, 13, r, g, b);
+  CHECK(r == 0x0f40 && g == 0x0f40 && b == 0x0f40, "HX6158 register 0x0f: %04x %04x %04x", r, g, b);
+  configWords(Registers::Hx6158, 10, r, g, b);
+  CHECK(r == 0x0c30 && g == 0x0c18 && b == 0x0c24, "HX6158 register 0x0c: %04x %04x %04x", r, g, b);
+  configWords(Registers::Hx6158H, 5, r, g, b);
+  CHECK(r == 0x0768 && g == 0x0769 && b == 0x076b, "HX6158H register 0x07: %04x %04x %04x", r, g, b);
+  configWords(Registers::Hx6158H, 0, r, g, b);
+  CHECK(r == 0x023f, "HX6158H scan register %04x", r);
+  printf("1/64: register sets HX6158 and HX6158H checked\n");
+}
+
 int main() {
   srand(1);
   checkLayout(1, false);
   checkLayout(1, true);
   checkLayout(2, false);
+  checkLayout(2, false, Lanes::First);
+  checkLayout(2, false, Lanes::Second);
   checkScan();
+  checkScan(10, false);
+  checkScan(116, true);
   checkContinuous();
   checkScanBlocks();
   checkConfig();
+  checkRegisterSets();
   printf(failures ? "%d failed\n" : "all passed\n", failures);
   return failures != 0;
 }

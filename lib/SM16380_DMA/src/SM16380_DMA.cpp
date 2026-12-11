@@ -206,6 +206,14 @@ bool SM16380Panel::begin(const SM16380Pins &pins, const SM16380Layout &layout) {
   }
   enc_.rows = layout.scan;
   enc_.rowSelect = layout.rowSelect;
+  enc_.laneLayout = layout.lanes;
+  if (layout.shiftAt < 0 || layout.shiftAt >= ROW_CLKS - SHIFT_CLKS) {
+    log_e("SM16380: row shift at clock %d, allowed is 0 to %d", layout.shiftAt, ROW_CLKS - SHIFT_CLKS - 1);
+    return false;
+  }
+  enc_.shiftAt = layout.shiftAt;
+  enc_.shiftBHigh = layout.shiftBHigh;
+  enc_.registers = layout.registers;
   enc_.swapHalves = layout.swapHalves;
   enc_.firstShiftIsFar = layout.firstShiftIsFar;
   enc_.setLayout(layout.panelsX, layout.panelsY, layout.first, layout.snake);
