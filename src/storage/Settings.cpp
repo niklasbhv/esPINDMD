@@ -16,6 +16,9 @@
 
 #include "Settings.hpp"
 
+#include <driver/gpio.h>
+#include <esp_private/esp_gpio_reserve.h>
+
 #include <cstring>
 
 #include "application/Clock.hpp"
@@ -50,11 +53,44 @@ constexpr int32_t PIN_MIN = -1;
 constexpr int32_t PIN_MAX = 48;
 
 /**
- * Function used to check that a pin isn't used by another pin setting,
- * e.g. a matrix pin by the SD card. -1 marks unused pins of the matrix.
+ * Function used to check if a GPIO is taken by the chip itself: the flash
+ * and the PSRAM, also octal PSRAM, and the USB port used for the console
+ * and for flashing
+ */
+static bool reservedPin(int32_t pin) {
+#if CONFIG_IDF_TARGET_ESP32S3
+  if (pin >= 26 && pin <= 32) return true;
+#if CONFIG_SPIRAM_MODE_OCT || CONFIG_ESPTOOLPY_OCT_FLASH
+  if (pin >= 33 && pin <= 37) return true;
+#endif
+  if (pin == 19 || pin == 20) return true;
+#endif
+  // Also reserved by ESP-IDF at runtime, e.g. by the flash driver
+  return esp_gpio_is_reserved(BIT64(pin));
+}
+
+bool usablePin(int32_t pin, std::string& error) {
+  if (pin < 0) return true;
+  if (!GPIO_IS_VALID_GPIO(pin)) {
+    error = "GPIO " + std::to_string(pin) + " doesn't exist on this chip";
+    return false;
+  }
+  if (reservedPin(pin)) {
+    error = "GPIO " + std::to_string(pin) +
+            " is used by the flash, the PSRAM or the USB port";
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Function used to check that a pin can be used and isn't used by another
+ * pin setting, e.g. a matrix pin by the SD card. -1 marks unused pins of
+ * the matrix.
  */
 static bool validPin(const Setting& setting, int32_t pin, std::string& error) {
   if (pin < 0) return true;
+  if (!usablePin(pin, error)) return false;
   for (size_t i = 0; i < count; i++) {
     const Setting& other = all[i];
     if (&other == &setting || other.validate_number != &validPin) continue;
@@ -208,6 +244,8 @@ bool Setting::accepts(int32_t number) const {
   if (options) return isOption(std::to_string(number));
   return number >= min && number <= max;
 }
+
+bool Setting::isPin() const { return validate_number == &validPin; }
 
 int32_t Setting::number() const {
   return std::visit(

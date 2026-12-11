@@ -62,8 +62,26 @@ inline bool dimming_enable = true;
 // Read by the renderer and changed by the system task
 inline std::atomic<bool> power{true};
 
-inline int8_t pins_r1 = 36;
-inline int8_t pins_g1 = 37;
+// Default pins, they don't conflict with the default pins of the SD card
+// and the I2C bus of the board, nor with its flash, PSRAM and USB port
+#ifdef ARDUINO_METRO_ESP32S3
+inline int8_t pins_r1 = 2;
+inline int8_t pins_g1 = 3;
+inline int8_t pins_b1 = 4;
+inline int8_t pins_r2 = 5;
+inline int8_t pins_g2 = 6;
+inline int8_t pins_b2 = 7;
+inline int8_t pins_a = 14;
+inline int8_t pins_b = 15;
+inline int8_t pins_c = 16;
+inline int8_t pins_d = 17;
+inline int8_t pins_e = 18;
+inline int8_t pins_lat = 10;
+inline int8_t pins_oe = 9;
+inline int8_t pins_clk = 8;
+#else
+inline int8_t pins_r1 = 4;
+inline int8_t pins_g1 = 5;
 inline int8_t pins_b1 = 38;
 inline int8_t pins_r2 = 40;
 inline int8_t pins_g2 = 41;
@@ -76,6 +94,7 @@ inline int8_t pins_e = -1;
 inline int8_t pins_lat = 18;
 inline int8_t pins_oe = 16;
 inline int8_t pins_clk = 15;
+#endif
 
 // Driver of the panels, created by Matrix::begin. Global because of a
 // limitation of the AnimatedGIF library.

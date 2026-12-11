@@ -92,11 +92,17 @@ struct Setting {
   // Checks if a number or the length of a string is within the limits,
   // numbers also have to be one of the options
   bool accepts(int32_t number) const;
+  // Whether the setting is a GPIO, e.g. a pin of the matrix
+  bool isPin() const;
   // Current value of a number, 0 for texts and switches
   int32_t number() const;
   // Checks if the value is one of the options, true without options
   bool isOption(const std::string& value) const;
 };
+
+// Checks that a GPIO exists and isn't taken by the flash, the PSRAM or the
+// USB port. -1 (unused) is accepted.
+bool usablePin(int32_t pin, std::string& error);
 
 // All settings of the device, in the order of the configuration file
 extern Setting all[];
