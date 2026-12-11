@@ -125,7 +125,14 @@ class Matrix {
   // Ambient light level from 0 (dark) to 255 (bright), used for dimming
   static inline uint8_t _ambient_level = 255;
 
+  // Set while the test pattern is shown
+  static inline std::atomic<bool> _test_pattern{false};
+
   static uint8_t outputBrightness();
+  // Shows each 64 pixel wide block in its own colour with its number, and
+  // black lines every 16 columns and every 16 rows, to find out how the
+  // panels are wired
+  static void printTestPattern();
   static void setCenteredCursorPosition(const String& text);
   static uint16_t textColour();
   static void printCentered(const String& text, const GFXfont* font);
@@ -160,10 +167,10 @@ class Matrix {
   static void printLogo();
   static void printUpdateProgress(uint8_t percent);
   static void printLines(std::initializer_list<String> lines);
-  // Shows each 64 pixel wide block in its own colour with its number, and
-  // black lines every 16 columns and every 16 rows, to find out how the
-  // panels are wired
-  static void printTestPattern();
+  // Shows a test pattern until it is turned off, also after turning the
+  // matrix back on or restarting its driver. The renderer stops meanwhile.
+  static void setTestPattern(bool on);
+  static bool testPattern();
   static void drawPixel(int16_t x, int16_t y, uint16_t colour);
   static void drawGif(GIFDRAW* pDraw);
   // Shows what was drawn using drawGif, the other functions show their

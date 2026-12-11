@@ -142,6 +142,8 @@ void Matrix::begin() {
   panel->setBrightness(power ? outputBrightness() : 0);
   panel->clear();
   panel->show();
+  // Shows the new settings right away
+  if (_test_pattern && power) printTestPattern();
   Serial.printf(
       "Matrix: Initialized the matrix component using the %s "
       "driver!\r\n",
@@ -205,6 +207,8 @@ void Matrix::setPower(bool on) {
   power = on;
   if (power) {
     panel->setBrightness(outputBrightness());
+    // Turning the matrix off cleared it
+    if (_test_pattern) printTestPattern();
   } else {
     panel->clear();
     panel->setBrightness(0);
@@ -213,6 +217,21 @@ void Matrix::setPower(bool on) {
 }
 
 bool Matrix::isOn() { return power; }
+
+void Matrix::setTestPattern(bool on) {
+  Lock lock;
+  _test_pattern = on;
+  if (!power) return;
+  if (on) {
+    printTestPattern();
+  } else {
+    // The renderer draws the next screen
+    panel->clear();
+    panel->show();
+  }
+}
+
+bool Matrix::testPattern() { return _test_pattern; }
 
 int8_t Matrix::prepareDeepSleep() {
   Lock lock;

@@ -360,14 +360,14 @@ std::vector<controller::Action> SystemController::createActions() {
        }});
   actions.push_back(
       {"display/matrix/test",
-       "Show a test pattern for 60 seconds: each 64 pixel wide block in its "
+       "Turn the test pattern on or off: each 64 pixel wide block in its "
        "own colour (red, green, blue, white) with its number, black lines "
-       "every 16 columns and every 16 rows",
+       "every 16 columns and every 16 rows. It stays until it is turned off.",
        false, nullptr, [this](const std::string&) {
-         // Never 0, which means no test pattern
-         _test_pattern_until = (millis() + TEST_PATTERN_MS) | 1;
-         display::matrix::Matrix::printTestPattern();
-         return ActionResult{true, "Showing the test pattern for 60 seconds"};
+         bool on = !display::matrix::Matrix::testPattern();
+         display::matrix::Matrix::setTestPattern(on);
+         if (!on) return ActionResult{true, "Test pattern off"};
+         return ActionResult{true, "Test pattern on, run again to turn it off"};
        }});
   addClockActions(actions);
   return actions;
@@ -852,10 +852,7 @@ void SystemController::wait(uint32_t ms) {
  */
 bool SystemController::keepRendering() {
   // The setup screen of the Wi-Fi portal stays visible while it is open
-  uint32_t test_until = _test_pattern_until;
-  if (test_until != 0 && static_cast<int32_t>(test_until - millis()) > 0) {
-    return false;
-  }
+  if (display::matrix::Matrix::testPattern()) return false;
   return display::matrix::Matrix::isOn() && !_ota.installRequested() &&
          !_wifi->portalActive() && !_render_paused;
 }
@@ -964,11 +961,6 @@ void SystemController::systemLoop() {
       millis() - _matrix_changed_at >= MATRIX_RESTART_DELAY_MS) {
     _matrix_restart_requested = false;
     display::matrix::Matrix::begin();
-    // A running test pattern shows the new settings right away
-    uint32_t test_until = _test_pattern_until;
-    if (test_until != 0 && static_cast<int32_t>(test_until - millis()) > 0) {
-      display::matrix::Matrix::printTestPattern();
-    }
   }
 
   // A new firmware is confirmed once it reached the network,

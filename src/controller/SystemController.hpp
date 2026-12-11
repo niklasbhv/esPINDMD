@@ -45,8 +45,6 @@ constexpr uint32_t SAVE_DELAY_MS = 5000;
 constexpr uint32_t INDEX_PROGRESS_STEP = 10;
 // Time notices, e.g. a missing SD card, are shown on boot
 constexpr uint32_t NOTICE_MS = 3000;
-// Time the test pattern of the matrix stays visible
-constexpr uint32_t TEST_PATTERN_MS = 60000;
 // Interval of checking the sleep schedule
 constexpr uint32_t SLEEP_CHECK_INTERVAL_MS = 1000;
 
@@ -100,8 +98,6 @@ class SystemController {
   uint32_t _matrix_changed_at = 0;
   // Set by the system task to stop the renderer, e.g. before a deep sleep
   std::atomic<bool> _render_paused{false};
-  // millis() until which the test pattern stays on the matrix, 0 if none
-  std::atomic<uint32_t> _test_pattern_until{0};
   // Statistics of the renderer, frames taking longer than their duration
   // to decode and draw are late, which shows as stutter
   std::atomic<uint32_t> _rendered_frames{0};
