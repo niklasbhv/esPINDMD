@@ -50,13 +50,16 @@ constexpr KeyAlgorithm ECDSA_P256 = {"ECDSA P-256", 256, PSA_ALG_SHA_256,
                                      MBEDTLS_MD_SHA256};
 constexpr KeyAlgorithm ECDSA_P384 = {"ECDSA P-384", 384, PSA_ALG_SHA_384,
                                      MBEDTLS_MD_SHA384};
-// Use P-384 instead of P-256. Changing it replaces the certificate on the
-// next boot, the browser then asks to trust the new one.
-inline bool use_p384 = false;
+// Curves of the key, the options of the setting
+constexpr const char* CURVE_P256 = "P-256";
+constexpr const char* CURVE_P384 = "P-384";
+// Curve of the key. Changing it replaces the certificate on the next boot,
+// the browser then asks to trust the new one.
+inline std::string curve = CURVE_P256;
 
 // Key algorithm selected by the configuration
 inline const KeyAlgorithm& keyAlgorithm() {
-  return use_p384 ? ECDSA_P384 : ECDSA_P256;
+  return curve == CURVE_P384 ? ECDSA_P384 : ECDSA_P256;
 }
 // The clock is usually not set when the certificate is generated, so the
 // validity does not depend on it. Browsers ask to trust self-signed

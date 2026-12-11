@@ -74,6 +74,9 @@ static JsonVariant create(JsonDocument& doc, const char* path) {
 struct MovedSetting {
   const char* old_path;
   const char* path;
+  // Switches that became texts: the values of off and on, else nullptr
+  const char* off = nullptr;
+  const char* on = nullptr;
 };
 
 // clang-format off
@@ -81,18 +84,29 @@ static constexpr MovedSetting MOVED_SETTINGS[] = {
   // The I2C bus is shared by the light sensor and the real time clock
   {"sensor/light/pins/sda", "bus/i2c/pins/sda"},
   {"sensor/light/pins/scl", "bus/i2c/pins/scl"},
+  // The curve of the certificate was a switch for P-384
+  {"network/web/certificate/p384", "network/web/certificate/curve", "P-256", "P-384"},
 };
 // clang-format on
 
 /**
  * Function used to look up the value of a setting, falling back to its old
  * location if it was moved
+ *
+ * @param converted Holds the converted value of a switch that became a text
  */
-static JsonVariantConst findSetting(const JsonDocument& doc, const char* path) {
+static JsonVariantConst findSetting(const JsonDocument& doc, const char* path,
+                                    JsonDocument& converted) {
   JsonVariantConst value = find(doc, path);
   if (!value.isNull()) return value;
   for (const MovedSetting& moved : MOVED_SETTINGS) {
-    if (strcmp(moved.path, path) == 0) return find(doc, moved.old_path);
+    if (strcmp(moved.path, path) != 0) continue;
+    JsonVariantConst old_value = find(doc, moved.old_path);
+    if (moved.on && old_value.is<bool>()) {
+      converted.set(old_value.as<bool>() ? moved.on : moved.off);
+      return converted.as<JsonVariantConst>();
+    }
+    return old_value;
   }
   return value;
 }
@@ -111,7 +125,8 @@ static bool fromJson(const JsonDocument& doc) {
   std::vector<bool> assigned(settings::count, false);
   for (size_t i = 0; i < settings::count; i++) {
     const settings::Setting& setting = settings::all[i];
-    JsonVariantConst value = findSetting(doc, setting.path);
+    JsonDocument converted;
+    JsonVariantConst value = findSetting(doc, setting.path, converted);
     // Transient values are written back as null after being consumed
     if (value.isNull()) continue;
     std::visit(

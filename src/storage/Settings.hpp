@@ -68,8 +68,9 @@ struct Setting {
   bool (*consume)() = nullptr;
   // Strings only: additional check of the value, e.g. its format
   bool (*validate)(const std::string& value, std::string& error) = nullptr;
-  // Texts and numbers only: the only allowed values, ending with nullptr.
-  // Shown as a dropdown in the web interface.
+  // The only allowed values, ending with nullptr. Shown as a dropdown in
+  // the web interface. Switches have two labels, the one for off first,
+  // and keep their value as a bool, e.g. in the configuration file.
   const char* const* options = nullptr;
 
   // Name of the setting, the last segment of the path

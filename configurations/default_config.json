@@ -89,7 +89,7 @@
       "username": "admin",
       "password": null,
       "certificate": {
-        "p384": false
+        "curve": "P-256"
       }
     }
   },

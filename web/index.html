@@ -78,6 +78,7 @@ button:disabled { opacity: .5; cursor: default; }
 .switch input:checked + span::before { transform: translateX(18px); }
 /* Keeps the switch at its size, rows stretch their labels */
 .row label.switch { flex: none; }
+.row select { width: auto; }
 .switch input:disabled + span { opacity: .4; cursor: not-allowed; }
 .setting .unavailable { grid-column: 1 / -1; color: var(--warn); font-size: 13px; }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -155,8 +156,8 @@ header .link { color: var(--muted); font-size: 13px; }
         <label class="switch"><input type="checkbox" id="auto-brightness"><span></span></label></div>
       <div class="row"><label for="colour">Colour</label>
         <input type="color" id="colour"></div>
-      <div class="row"><label for="gif-random">Random GIF order</label>
-        <label class="switch"><input type="checkbox" id="gif-random"><span></span></label></div>
+      <div class="row"><label for="gif-random">GIF order</label>
+        <select id="gif-random"><option value="random">Random</option><option value="sequential">Sequential</option></select></div>
       <div class="row"><label>Sleep schedule</label><span id="sleep-info"></span></div>
     </div>
     <div class="card"><h2>Time</h2><dl id="s-time"></dl></div>
@@ -350,7 +351,7 @@ function render(s) {
     $("brightness").value = s.display.brightness;
     $("auto-brightness").checked = s.display.auto_brightness;
     $("colour").value = hex(s.display.colour);
-    $("gif-random").checked = s.sd.random;
+    $("gif-random").value = s.sd.random ? "random" : "sequential";
   }
   const sleep = s.display.sleep;
   $("sleep-info").textContent = !sleep.enable ? "Off"
@@ -442,7 +443,7 @@ function control(id, event, handler) {
 control("power", "change", (n) => api("/api/power", { on: n.checked }));
 control("brightness", "change", (n) => setSettings({ "display/matrix/brightness": Number(n.value) }));
 control("auto-brightness", "change", (n) => setSettings({ "display/matrix/dimming/enable": n.checked }));
-control("gif-random", "change", (n) => setSettings({ "application/gif/random": n.checked }));
+control("gif-random", "change", (n) => setSettings({ "application/gif/random": n.value === "random" }));
 control("colour", "change", (n) => {
   const v = parseInt(n.value.slice(1), 16);
   return setSettings({
@@ -536,7 +537,14 @@ function settingRow(s) {
   const name = el("div", { className: "name", textContent: s.path.split("/").slice(1).join("/") });
   if (s.reboot) name.append(el("span", { className: "tag", textContent: "reboot" }));
   let input;
-  if (s.type === "bool") {
+  if (s.options) {
+    // Settings with a fixed set of values, numbers and switches keep their
+    // type, the first option of a switch is off
+    const parse = (v) => s.type === "bool" ? v === s.options[1] : s.type === "number" ? Number(v) : v;
+    input = el("select", {}, s.options.map((o) => el("option", { value: o, textContent: o })));
+    input.value = s.type === "bool" ? s.options[s.value ? 1 : 0] : String(s.value);
+    input.onchange = () => track(s, row, parse(input.value), parse(input.value) !== s.value);
+  } else if (s.type === "bool") {
     // Unavailable switches can only be turned off
     const checkbox = el("input", { type: "checkbox", checked: s.value, disabled: !!s.unavailable && !s.value });
     checkbox.onchange = () => {
@@ -555,12 +563,6 @@ function settingRow(s) {
     };
     // The label toggles the checkbox wherever the switch is clicked
     input = el("div", {}, el("label", { className: "switch" }, [checkbox, el("span")]));
-  } else if (s.options) {
-    // Settings with a fixed set of values, kept as a number for numbers
-    input = el("select", {}, s.options.map((o) => el("option", { value: o, textContent: o })));
-    input.value = String(s.value);
-    const parse = (v) => s.type === "number" ? Number(v) : v;
-    input.onchange = () => track(s, row, parse(input.value), parse(input.value) !== s.value);
   } else if (s.type === "number") {
     input = el("input", { type: "number", min: s.min, max: s.max, value: s.value });
     input.oninput = () => track(s, row, Number(input.value), input.value !== "" && Number(input.value) !== s.value);

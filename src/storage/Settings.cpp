@@ -54,6 +54,11 @@ const char* const DRIVER_OPTIONS[] = {matrix::DRIVER_HUB75,
                                       matrix::DRIVER_SM16380, nullptr};
 const char* const SCAN_OPTIONS[] = {"32", "64", nullptr};
 const char* const PANEL_COUNT_Y_OPTIONS[] = {"1", nullptr};
+const char* const CURVE_OPTIONS[] = {certificate::CURVE_P256,
+                                     certificate::CURVE_P384, nullptr};
+// Switches, the label for off first
+const char* const GIF_ORDER_OPTIONS[] = {mqtt::GIF_ORDER_SEQUENTIAL,
+                                         mqtt::GIF_ORDER_RANDOM, nullptr};
 
 // clang-format off
 Setting all[] = {
@@ -65,7 +70,7 @@ Setting all[] = {
   {"application/clock/ntp/server", &clock::ntp_server, 0, 63, REBOOT, "NTP server used to sync the time"},
   {"application/clock/ntp/timezone", &clock::ntp_timezone, 0, 63, NONE, "POSIX timezone, e.g. CET-1CEST,M3.5.0,M10.5.0/3"},
   {"application/clock/ntp/interval", &clock::ntp_interval, 1, 1440, REBOOT, "Minutes between two NTP syncs"},
-  {"application/gif/random", &sd::play_random, 0, 1, NONE, "Play the GIFs in random order"},
+  {"application/gif/random", &sd::play_random, 0, 1, NONE, "Order in which the GIFs are played, sequential plays them in the order of the index", nullptr, nullptr, nullptr, GIF_ORDER_OPTIONS},
   {"application/sleep/enable", &sleep::enable, 0, 1, NONE, "Turn the matrix off between start and end, it stays reachable via MQTT and the web interface"},
   {"application/sleep/start", &sleep::start, sleep::TIME_LENGTH, sleep::TIME_LENGTH, NONE, "Local time the matrix turns off, e.g. 22:00", nullptr, nullptr, &sleep::validTime},
   {"application/sleep/end", &sleep::end, sleep::TIME_LENGTH, sleep::TIME_LENGTH, NONE, "Local time the matrix turns on again, e.g. 07:00", nullptr, nullptr, &sleep::validTime},
@@ -117,7 +122,7 @@ Setting all[] = {
   {"network/wifi/stored_password", &wifi::stored_password, 0, 63, HIDDEN | INTERNAL, "Wi-Fi password, only kept in the internal flash"},
   {"network/web/username", &auth::username, 1, auth::USERNAME_MAX_LENGTH, NONE, "User of the web interface"},
   {"network/web/password", &auth::password, auth::PASSWORD_MIN_LENGTH, auth::PASSWORD_MAX_LENGTH, SECRET | TRANSIENT, "Password of the web interface, replaces the default password, empty restores it. Only a salted hash is stored.", &auth::password_hash, &auth::Auth::applyPassword},
-  {"network/web/certificate/p384", &certificate::use_p384, 0, 1, REBOOT, "Use ECDSA P-384 instead of P-256 for the certificate, slower connections. A new certificate is generated on the next boot."},
+  {"network/web/certificate/curve", &certificate::curve, 1, 5, REBOOT, "Elliptic curve of the ECDSA certificate, P-384 is stronger but slows down new connections. A new certificate is generated on the next boot.", nullptr, nullptr, nullptr, CURVE_OPTIONS},
   {"network/web/password_hash", &auth::password_hash, 0, 255, HIDDEN | INTERNAL, "Salted hash of the web interface password, empty uses the default password"},
 
   // Real time clock configuration
@@ -160,6 +165,7 @@ std::string Setting::toString() const {
     return **text;
   }
   if (const auto* flag = std::get_if<bool*>(&value)) {
+    if (options) return options[**flag ? 1 : 0];
     return **flag ? "on" : "off";
   }
   return std::visit(
@@ -194,7 +200,6 @@ bool Setting::isOption(const std::string& value) const {
 }
 
 std::string Setting::range() const {
-  if (std::holds_alternative<bool*>(value)) return "on/off";
   if (options) {
     std::string list;
     for (const char* const* option = options; *option; option++) {
@@ -203,6 +208,7 @@ std::string Setting::range() const {
     }
     return list;
   }
+  if (std::holds_alternative<bool*>(value)) return "on/off";
   if (std::holds_alternative<std::string*>(value)) {
     std::string length;
     if (min > 0 && max > 0) {
@@ -239,13 +245,24 @@ bool Setting::parse(const std::string& input, std::string& error) {
   if (auto* flag = std::get_if<bool*>(&value)) {
     String lower = String(input.c_str());
     lower.toLowerCase();
+    // The labels of the options, e.g. random, in addition to on and off
+    if (options) {
+      for (int i = 0; i < 2; i++) {
+        String option = options[i];
+        option.toLowerCase();
+        if (lower == option) {
+          **flag = i == 1;
+          return true;
+        }
+      }
+    }
     if (lower == "on" || lower == "true" || lower == "yes" || lower == "1") {
       **flag = true;
     } else if (lower == "off" || lower == "false" || lower == "no" ||
                lower == "0") {
       **flag = false;
     } else {
-      error = "Expected on or off";
+      error = "Expected " + range();
       return false;
     }
     return true;
