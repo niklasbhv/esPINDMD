@@ -53,6 +53,25 @@ constexpr int32_t PIN_MIN = -1;
 constexpr int32_t PIN_MAX = 48;
 
 /**
+ * Function used to get the GPIOs ESP-IDF reserved during its startup, e.g.
+ * for the flash and the PSRAM. Drivers started later, e.g. the SPI bus of
+ * the SD card, reserve their pins as well, so asking ESP-IDF later would
+ * report the pins of the device's own components as taken.
+ */
+static uint64_t startupReservedPins() {
+  uint64_t mask = 0;
+  for (int pin = 0; pin <= PIN_MAX; pin++) {
+    if (GPIO_IS_VALID_GPIO(pin) && esp_gpio_is_reserved(BIT64(pin))) {
+      mask |= BIT64(pin);
+    }
+  }
+  return mask;
+}
+
+// Taken during the static initialisation, before setup() starts any driver
+static const uint64_t STARTUP_RESERVED_PINS = startupReservedPins();
+
+/**
  * Function used to check if a GPIO is taken by the chip itself: the flash
  * and the PSRAM, also octal PSRAM, and the USB port used for the console
  * and for flashing
@@ -65,8 +84,7 @@ static bool reservedPin(int32_t pin) {
 #endif
   if (pin == 19 || pin == 20) return true;
 #endif
-  // Also reserved by ESP-IDF at runtime, e.g. by the flash driver
-  return esp_gpio_is_reserved(BIT64(pin));
+  return STARTUP_RESERVED_PINS & BIT64(pin);
 }
 
 bool usablePin(int32_t pin, std::string& error) {
