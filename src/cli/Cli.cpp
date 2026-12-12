@@ -246,15 +246,21 @@ void Cli::save() {
   }
 }
 
+/**
+ * Function used to reboot, only asking for confirmation if unsaved changes
+ * would be lost
+ */
 void Cli::reboot() {
   if (_unsaved) {
     Serial.println(
         "There are unsaved changes which will be lost, enter yes "
         "to reboot anyway");
-  } else {
-    Serial.println("Enter yes to reboot");
+    _confirm_reboot = true;
+    return;
   }
-  _confirm_reboot = true;
+  Serial.println("Rebooting...");
+  delay(100);
+  ESP.restart();
 }
 
 void Cli::printInfo() {
@@ -271,13 +277,14 @@ void Cli::printInfo() {
   Serial.printf("Free heap: %lu bytes\r\n",
                 static_cast<unsigned long>(ESP.getFreeHeap()));
   network::tls::Resources tls = network::tls::read();
-  Serial.printf("TLS:       %u bytes internal RAM free (largest block %u, "
-                "lowest %u), %u PSA key slots used, %u free\r\n",
-                static_cast<unsigned>(tls.heap_free),
-                static_cast<unsigned>(tls.heap_largest),
-                static_cast<unsigned>(tls.heap_min),
-                static_cast<unsigned>(tls.slots_used),
-                static_cast<unsigned>(tls.slots_free));
+  Serial.printf(
+      "TLS:       %u bytes internal RAM free (largest block %u, "
+      "lowest %u), %u PSA key slots used, %u free\r\n",
+      static_cast<unsigned>(tls.heap_free),
+      static_cast<unsigned>(tls.heap_largest),
+      static_cast<unsigned>(tls.heap_min),
+      static_cast<unsigned>(tls.slots_used),
+      static_cast<unsigned>(tls.slots_free));
   Serial.printf("Uptime:    %lu s\r\n",
                 static_cast<unsigned long>(millis() / 1000));
   if (_on_info) _on_info();
