@@ -127,7 +127,7 @@ const char* const DRIVER_OPTIONS[] = {matrix::DRIVER_HUB75,
 const char* const SCAN_OPTIONS[] = {"32", "64", nullptr};
 const char* const LANES_OPTIONS[] = {matrix::LANES_SPLIT, matrix::LANES_FIRST,
                                      matrix::LANES_SECOND, nullptr};
-const char* const ROW_B_OPTIONS[] = {matrix::ROW_B_PULSE, matrix::ROW_B_HIGH,
+const char* const ROW_B_OPTIONS[] = {matrix::ROW_B_LOW, matrix::ROW_B_PULSE,
                                      nullptr};
 const char* const REGISTERS_OPTIONS[] = {matrix::REGISTERS_DEFAULT,
                                          matrix::REGISTERS_HX6158,
@@ -165,8 +165,9 @@ Setting all[] = {
   {"display/matrix/sm16380/shift_rows", &matrix::sm16380_shift_rows, 0, 1, MATRIX, "SM16380 driver: the row driver is a shift register (e.g. SM5368, DP32020), needed for 1/64 scan"},
   {"display/matrix/sm16380/lanes", &matrix::sm16380_lanes, 1, 8, MATRIX, "SM16380 driver, 1/64 scan: split if R1 G1 B1 drive the left and R2 G2 B2 the right half of each panel, first or second if R1 G1 B1 or R2 G2 B2 drive the full width. Try first or second if only the first panel shows a picture.", nullptr, nullptr, nullptr, LANES_OPTIONS},
   {"display/matrix/sm16380/registers", &matrix::sm16380_registers, 1, 8, MATRIX, "SM16380 driver: register set of the chips, default (1/32 panels), hx6158 or hx6158h (P2.5 1/64 panels with these row drivers)", nullptr, nullptr, nullptr, REGISTERS_OPTIONS},
-  {"display/matrix/sm16380/row_shift", &matrix::sm16380_row_shift, 0, 228, MATRIX, "SM16380 driver, shift register row drivers: clock of a row (of 232) at which the next row is selected, 204 by default"},
-  {"display/matrix/sm16380/row_b", &matrix::sm16380_row_b, 1, 8, MATRIX, "SM16380 driver, shift register row drivers: B (latch or discharge) only high while selecting a row (pulse) or all the time (high)", nullptr, nullptr, nullptr, ROW_B_OPTIONS},
+  {"display/matrix/sm16380/row_shift", &matrix::sm16380_row_shift, matrix::ROW_SHIFT_MIN, matrix::ROW_SHIFT_MAX, MATRIX, "SM16380 driver: clock of a row (of 232) at which the next row is selected, 204 by default. Shift register row drivers get their A pulse in the middle of the clocks left until the next row starts."},
+  {"display/matrix/sm16380/row_b", &matrix::sm16380_row_b, 1, 8, MATRIX, "SM16380 driver, shift register row drivers: B low all the time (low, default) or pulsed from 2 clocks before A until A ends (pulse), as some row drivers need", nullptr, nullptr, nullptr, ROW_B_OPTIONS},
+  {"display/matrix/sm16380/seamless", &matrix::sm16380_seamless, 0, 1, MATRIX, "SM16380 driver: keep the panel lit while a picture is uploaded (on, default) or blank it for each upload, which also resyncs the rows of the panel (off)"},
   {"display/matrix/sm16380/swap_halves", &matrix::sm16380_swap_halves, 0, 1, MATRIX, "SM16380 driver: swap the left and right half of each panel with 1/64 scan"},
   {"display/matrix/sm16380/reverse_chain", &matrix::sm16380_reverse_chain, 0, 1, MATRIX, "SM16380 driver: reverse the order of the panels, if their pictures are swapped"},
   {"display/matrix/panel/resolution/x", &matrix::panel_res_x, 1, 255, MATRIX, "Horizontal pixels per panel"},

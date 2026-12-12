@@ -27,9 +27,32 @@ The original library builds on the work listed in its acknowledgements:
 
 Changes compared to upstream 0.1.0:
 
-- `src/SM16380_DMA.cpp`: ported to ESP-IDF 6, which allocates the TX and RX
-  channel of a GDMA pair in one call of `gdma_new_ahb_channel`. ESP-IDF 5 is
-  still supported.
+- Ported to ESP-IDF 6, which allocates the TX and RX channel of a GDMA pair
+  in one call of `gdma_new_ahb_channel`. ESP-IDF 5 is still supported.
+- 1/64 scan and shift-register row drivers (e.g. SM5368, DP32020), set using
+  `scan`, `rowSelect`, `advanceAt` and `rowB` of `SM16380Layout`. The
+  waveform follows row address type 1 (and 2) of
+  [kingdo9/rpi-rgb-led-matrix_pwm_experiment](https://github.com/kingdo9/rpi-rgb-led-matrix_pwm_experiment):
+  A shifts the row token on with a 5-clock pulse centred in the gap before
+  the OE pulse, C carries the token when moving on to row 0, B stays low or
+  is pulsed from 2 clocks before A. A held-OE upload flushes the row driver
+  and loads a single token, so it always starts on row 0 like the chips.
+- The colour lane layouts of 1/64 panels, set using `lanes` and `swapHalves`:
+  one lane each for the left and the right half (4 chips each), or one lane
+  for the full width (8 chips).
+- The register 0 (scan lines) follows the scan, and two register sets for
+  P2.5 1/64 panels can be selected using `registers`: the SM16380SH profiles
+  regtype58 (HX6158) and regtype64 (HX6158H) of kingdo9, where the default
+  set is regtype2.
+- A scan pass is kept as one DMA descriptor per row, rows with the same words
+  share one block in internal RAM. With a shift-register row driver a pass
+  needs 2 blocks (1.9 KB) instead of 59 KB at 1/64, with a binary row
+  address every row differs and the memory use stays as before.
+- `end()` and a destructor stop the LCD and the DMA, release the GDMA
+  channel, free the buffers and return the pins to GPIO, so the driver can be
+  restarted with other settings.
+- With the default layout (1/32 scan, binary row address) the words sent are
+  unchanged from upstream.
 - Only the source code is kept, the examples, tests, protocol notes and the
   Arduino IDE metadata (`library.properties`) are removed.
 

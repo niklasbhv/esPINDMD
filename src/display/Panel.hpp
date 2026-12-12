@@ -40,7 +40,8 @@ struct PanelConfig {
   bool swap_halves = false;
   bool reverse_chain = false;
   uint8_t row_shift = 204;
-  bool row_b_high = false;
+  bool row_b_pulse = false;
+  bool seamless = true;
   const char* registers = "default";
 };
 

@@ -1,6 +1,9 @@
 // SM16380_DMA: an ESP32-S3 driver for HUB75 LED panels with SM16380 S-PWM
-// column drivers (128 x 64, 1/32 scan, binary A-E row decoder such as the
-// SM5166).
+// column drivers (128 x 64, 1/32 scan with a binary A-E row decoder such as
+// the SM5166 or a shift-register row driver, or 1/64 scan with a
+// shift-register row driver such as the SM5368).
+//
+// Modified for esPINDMD, see README.md.
 //
 // The S3's LCD_CAM peripheral (i80, 16-bit) and GDMA stream every panel line,
 // the row scan included. It loops in hardware with no CPU time, and each new
@@ -41,6 +44,19 @@ struct SM16380Layout {
   // Order chips leave the chain in. true for every panel tested so far; flip
   // it if a 2-panel picture shows up with its halves swapped.
   bool firstShiftIsFar = true;
+  // Scan lines of a panel: 32 or 64 (64 needs a shift-register row driver).
+  uint8_t scan = 32;
+  sm16380::RowSelect rowSelect = sm16380::RowSelect::Binary;
+  // 1/64 scan only: which colour lanes drive which columns, and with Split
+  // whether R1 G1 B1 drive the right half instead of the left.
+  sm16380::Lanes lanes = sm16380::Lanes::Split;
+  bool swapHalves = false;
+  // Clock of a row (of 232) at which the next row is selected, before the
+  // OE pulse at clock 0 of the next row.
+  int advanceAt = sm16380::ROW_CLKS - sm16380::LOOK_BEHIND;
+  // Shift-register row drivers: B low, or pulsed ahead of A.
+  sm16380::RowB rowB = sm16380::RowB::Low;
+  sm16380::Registers registers = sm16380::Registers::Default;
 };
 
 struct SM16380Stats {
@@ -52,11 +68,17 @@ struct SM16380Stats {
 
 class SM16380Panel {
  public:
+  ~SM16380Panel() { end(); }
+
   // Allocates the buffers (frame and programs in PSRAM, scan chains in
   // internal RAM) and starts the LCD_CAM. The panel shows black until show().
   // False (and nothing allocated) if out of memory, no GDMA channel is free,
   // the layout has more than 3 panels, or it was already called.
   bool begin(const SM16380Pins &pins, const SM16380Layout &layout = SM16380Layout());
+
+  // Stops the LCD_CAM and the DMA, releases the GDMA channel, frees every
+  // buffer and returns the pins to GPIO (low). begin() can be called again.
+  void end();
 
   int width() const { return enc_.width; }
   int height() const { return enc_.height; }
@@ -116,6 +138,14 @@ class SM16380Panel {
     int maxDesc, nDesc;
     bool psram;
   };
+  // A scan pass, as one descriptor per row. Rows with the same words share a
+  // block in internal RAM: with a shift-register row driver only the row
+  // selecting row 0 differs, so a pass needs a few blocks instead of all.
+  struct ScanChain {
+    void *desc;      // dma_descriptor_t[rows]
+    uint16_t *pool;  // blocks of ROW_CLKS * 2 words
+    int poolBlocks, nBlocks, nDesc;
+  };
   struct ProgKey {
     sm16380::ScanState sc;
     uint16_t lines, prev;
@@ -126,18 +156,24 @@ class SM16380Panel {
 
   int pauseDescs() const;
   bool alloc(Chain &c, size_t words, bool psram, int maxDesc = 0);
+  bool allocScan(ScanChain &c, int blocks);
+  bool buildScan(ScanChain &c);
   void freeAll();
   void buildConfig();
   void finish(Chain &c);
   void *firstDesc(Chain &c);
   void link(Chain &from, void *to);
+  void link(ScanChain &from, void *to);
   void restart();
   bool waitSwitch();
   bool showLocked(bool config);
 
   sm16380::Encoder enc_;
   uint16_t *fb_ = nullptr, *pause_ = nullptr;
-  Chain scan_[2] = {}, prog_[2] = {}, cfg_ = {};
+  Chain prog_[2] = {}, cfg_ = {};
+  ScanChain scan_[2] = {};
+  sm16380::Stream scratch_ = {};  // PSRAM: a scan pass is encoded here, then cut into row blocks
+  int8_t pins_[sm16380::BUS_LINES] = {};
   int progIdx_ = 0, activeScan_ = 0, pendingScan_ = 0;
   uint32_t pendingTarget_ = 0;
   bool running_ = false, needResync_ = false;

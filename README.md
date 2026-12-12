@@ -248,8 +248,9 @@ The SM16380 chips keep the picture in their own memory and generate the PWM them
 | `display/matrix/sm16380/shift_rows`   | `on` for shift register row drivers like the SM5368 or DP32020, `off` for decoders like the SM5166. 1/64 scan needs `on` |
 | `display/matrix/sm16380/lanes`        | 1/64 scan only: `split` (default) if R1 G1 B1 drive the left and R2 G2 B2 the right half of each panel, `first` or `second` if R1 G1 B1 or R2 G2 B2 drive the full width. Try `first` or `second` if only the first panel shows a picture |
 | `display/matrix/sm16380/registers`    | Register set of the chips: `default` for 1/32 panels, `hx6158` or `hx6158h` for P2.5 1/64 panels, which may show a dark band in the middle with the default set |
-| `display/matrix/sm16380/row_shift`    | Shift register row drivers only: the clock of a row (0-228 of 232) at which the next row is selected, `204` (default) is where a decoder gets its new address |
-| `display/matrix/sm16380/row_b`        | Shift register row drivers only: `pulse` (default) keeps B high only while selecting a row, `high` all the time, as some drivers use it as discharge enable instead of latch |
+| `display/matrix/sm16380/row_shift`    | The clock of a row (8-220 of 232) at which the next row is selected, `204` by default. Shift register row drivers get their A pulse in the middle of the clocks left until the next row starts |
+| `display/matrix/sm16380/row_b`        | Shift register row drivers only: `low` (default) keeps B low, `pulse` raises it 2 clocks before the A pulse until A ends, as some row drivers need |
+| `display/matrix/sm16380/seamless`     | `on` (default) keeps the panel lit while a new picture is uploaded, `off` blanks it for each upload, which also resyncs the rows of the panel |
 | `display/matrix/sm16380/swap_halves`  | 1/64 scan only: swaps the left and right half of each panel, if they show up swapped                   |
 | `display/matrix/sm16380/reverse_chain`| Reverses the order of chained panels, if their pictures show up swapped                                |
 
