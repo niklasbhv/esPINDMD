@@ -80,13 +80,19 @@ bool Sm16380Panel::begin(const PanelConfig& config) {
                                          : sm16380::Lanes::Split;
   layout.swapHalves = config.swap_halves;
   layout.advanceAt = config.row_shift;
-  layout.rowB = config.row_b_pulse ? sm16380::RowB::Pulse : sm16380::RowB::Low;
+  std::string row_b = config.row_b ? config.row_b : ROW_B_LOW;
+  layout.rowB = row_b == ROW_B_PULSE   ? sm16380::RowB::Pulse
+                : row_b == ROW_B_HIGH  ? sm16380::RowB::High
+                : row_b == ROW_B_SHORT ? sm16380::RowB::Short
+                                       : sm16380::RowB::Low;
+  layout.invertA = config.row_a_inverted;
   std::string registers =
       config.registers ? config.registers : REGISTERS_DEFAULT;
-  layout.registers = registers == REGISTERS_HX6158 ? sm16380::Registers::Hx6158
-                     : registers == REGISTERS_HX6158H
-                         ? sm16380::Registers::Hx6158H
-                         : sm16380::Registers::Default;
+  layout.registers =
+      registers == REGISTERS_HX6158    ? sm16380::Registers::Hx6158
+      : registers == REGISTERS_HX6158H ? sm16380::Registers::Hx6158H
+      : registers == REGISTERS_UNIFORM ? sm16380::Registers::Uniform
+                                       : sm16380::Registers::Default;
   _panel.setSeamless(config.seamless);
   if (!_panel.begin(pins, layout)) {
     Serial.println(
@@ -103,7 +109,8 @@ bool Sm16380Panel::begin(const PanelConfig& config) {
   }
   Serial.printf(", row change at %u", config.row_shift);
   if (config.shift_rows) {
-    Serial.printf(", B %s", config.row_b_pulse ? "pulse" : "low");
+    Serial.printf(", A %s, B %s", config.row_a_inverted ? "inverted" : "normal",
+                  row_b.c_str());
   }
   Serial.printf(", registers %s, %s uploads, %s chain order\r\n",
                 registers.c_str(), config.seamless ? "seamless" : "blanking",
@@ -124,8 +131,8 @@ void Sm16380Panel::setBrightness(uint8_t brightness) {
  * Function used to upload the picture, scaled by the brightness
  */
 void Sm16380Panel::show() {
-  if (!_frame) return;
   uint16_t* out = _panel.buffer();
+  if (!_frame || !out) return;
   size_t pixels = static_cast<size_t>(WIDTH) * HEIGHT;
   for (size_t i = 0; i < pixels; i++) {
     uint16_t c = _frame[i];
@@ -133,6 +140,37 @@ void Sm16380Panel::show() {
              _levels5[c & 0x1f];
   }
   _panel.show();
+  reportStats();
+}
+
+/**
+ * Function used to report the first upload and every problem of the driver
+ * on the serial console, as the library logs nothing in this build
+ */
+void Sm16380Panel::reportStats() {
+  SM16380Stats stats = _panel.stats();
+  if (stats.uploads && !_reported.uploads) {
+    Serial.printf(
+        "Matrix: SM16380 first picture sent, %u bytes, encoded in %u us\r\n",
+        stats.programBytes, stats.encodeUs);
+  }
+  if (stats.uploads == _reported.uploads && !stats.overflows) {
+    Serial.println("Matrix: SM16380 sent no picture, did begin() fail?");
+  }
+  if (stats.timeouts != _reported.timeouts ||
+      stats.restarts != _reported.restarts) {
+    Serial.printf(
+        "Matrix: SM16380 DMA stalled and restarted (%u timeouts, %u "
+        "restarts so far)\r\n",
+        stats.timeouts, stats.restarts);
+  }
+  if (stats.overflows != _reported.overflows) {
+    Serial.printf(
+        "Matrix: SM16380 picture skipped, its stream didn't fit (%u so "
+        "far)\r\n",
+        stats.overflows);
+  }
+  _reported = stats;
 }
 
 /**

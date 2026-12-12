@@ -55,23 +55,31 @@ constexpr const char* LANES_FIRST = "first";
 constexpr const char* LANES_SECOND = "second";
 inline std::string sm16380_lanes = LANES_SPLIT;
 // SM16380 driver: the clock of a row (8-220 of 232) at which the next row
-// is selected, and for shift-register row drivers whether B stays low (low)
-// or is pulsed ahead of the A pulse (pulse)
+// is selected, and for shift-register row drivers whether B stays low (low),
+// is pulsed ahead of the A pulse (pulse), stays high (high) or is high for 2
+// clocks with a 1-clock A pulse on the second (short), and whether A
+// idles high with low pulses
 inline uint8_t sm16380_row_shift = 204;
 // Range of the library, sm16380::MIN_ADVANCE_AT and MAX_ADVANCE_AT
 constexpr uint8_t ROW_SHIFT_MIN = 8;
 constexpr uint8_t ROW_SHIFT_MAX = 220;
 constexpr const char* ROW_B_LOW = "low";
 constexpr const char* ROW_B_PULSE = "pulse";
+constexpr const char* ROW_B_HIGH = "high";
+constexpr const char* ROW_B_SHORT = "short";
 inline std::string sm16380_row_b = ROW_B_LOW;
+inline bool sm16380_row_a_inverted = false;
 // SM16380 driver: keep the panel scanning while a picture is uploaded
 // (seamless), or blank it for each upload, which also resyncs the rows
 inline bool sm16380_seamless = true;
 // SM16380 driver: register set of the chips, default (1/32 panels), hx6158
-// or hx6158h (P2.5 1/64 panels with these row drivers)
+// or hx6158h (P2.5 1/64 panels with these row drivers), or uniform (the red
+// values of default for all colours, for panels whose green and blue stay
+// dark)
 constexpr const char* REGISTERS_DEFAULT = "default";
 constexpr const char* REGISTERS_HX6158 = "hx6158";
 constexpr const char* REGISTERS_HX6158H = "hx6158h";
+constexpr const char* REGISTERS_UNIFORM = "uniform";
 inline std::string sm16380_registers = REGISTERS_DEFAULT;
 inline bool sm16380_reverse_chain = false;
 

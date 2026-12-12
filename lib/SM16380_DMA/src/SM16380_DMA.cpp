@@ -233,6 +233,7 @@ bool SM16380Panel::begin(const SM16380Pins &pins, const SM16380Layout &layout) {
   enc_.swapHalves = layout.swapHalves;
   enc_.advanceAt = layout.advanceAt;
   enc_.rowB = layout.rowB;
+  enc_.invertA = layout.invertA;
   enc_.registers = layout.registers;
   enc_.firstShiftIsFar = layout.firstShiftIsFar;
   enc_.setLayout(layout.panelsX, layout.panelsY, layout.first, layout.snake);

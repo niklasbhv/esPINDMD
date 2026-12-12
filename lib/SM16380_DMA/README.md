@@ -34,8 +34,12 @@ Changes compared to upstream 0.1.0:
   waveform follows row address type 1 (and 2) of
   [kingdo9/rpi-rgb-led-matrix_pwm_experiment](https://github.com/kingdo9/rpi-rgb-led-matrix_pwm_experiment):
   A shifts the row token on with a 5-clock pulse centred in the gap before
-  the OE pulse, C carries the token when moving on to row 0, B stays low or
-  is pulsed from 2 clocks before A. A held-OE upload flushes the row driver
+  the OE pulse, C carries the token when moving on to row 0, B stays low, is
+  pulsed from 2 clocks before A, stays high, or (`RowB::Short`) is high for
+  2 clocks with a 1-clock A pulse on the second and C on both, all falling
+  together, as ESP32-HUB75-MatrixPanel-DMA and esp-hub75 drive the SM5368.
+  A can idle high with low pulses. The SM5368 datasheet names the lines SDI (C), DCLK (A) and OE (B,
+  a "command" input), DCLK and OE are pulled up. A held-OE upload flushes the row driver
   and loads a single token, so it always starts on row 0 like the chips.
 - The colour lane layouts of 1/64 panels, set using `lanes` and `swapHalves`:
   one lane each for the left and the right half (4 chips each), or one lane
@@ -43,7 +47,10 @@ Changes compared to upstream 0.1.0:
 - The register 0 (scan lines) follows the scan, and two register sets for
   P2.5 1/64 panels can be selected using `registers`: the SM16380SH profiles
   regtype58 (HX6158) and regtype64 (HX6158H) of kingdo9, where the default
-  set is regtype2.
+  set is regtype2. `Registers::Uniform` sends the red values of the default
+  set to all three colours: on a P2.5 128x64 64S panel with SM5368 row
+  drivers green and blue stay dark with their own values, which differ from
+  red in the registers 0x0c, 0x14, 0x19, 0x1a and 0x1c.
 - A scan pass is kept as one DMA descriptor per row, rows with the same words
   share one block in internal RAM. With a shift-register row driver a pass
   needs 2 blocks (1.9 KB) instead of 59 KB at 1/64, with a binary row

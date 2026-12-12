@@ -31,6 +31,9 @@
 //     token, high around the A pulse that selects row 0. B stays low, or with
 //     RowB::Pulse rises 2 clocks before A and falls with it. This is row
 //     address type 1 (and 2) of kingdo9/rpi-rgb-led-matrix_pwm_experiment.
+//     The SM5368 (SDI = C, DCLK = A, OE = B, a "command" input) pulls DCLK
+//     and OE up, so RowB::High keeps B at its idle level and invertA makes A
+//     idle high with low pulses.
 //   - The chip counts OE pulses to know its row; only a long held OE resets the
 //     count. So an upload either holds OE (panel blanks briefly, count reset) or
 //     keeps scanning through it ("continuous") and is padded to whole scan
@@ -72,10 +75,15 @@ enum class RowSelect : uint8_t { Binary, ShiftRegister };
 // R1 G1 B1 or R2 G2 B2 the full width (8 chips). At 1/32 scan R1 G1 B1 always
 // drive the top and R2 G2 B2 the bottom half.
 enum class Lanes : uint8_t { Split, First, Second };
-// Shift-register row drivers: B low all the time, or pulsed ahead of A.
-enum class RowB : uint8_t { Low, Pulse };
-// Register sets of the chips, see CFG below.
-enum class Registers : uint8_t { Default, Hx6158, Hx6158H };
+// Shift-register row drivers: B low all the time, pulsed ahead of A, high
+// all the time, or Short: B high for 2 clocks, A high on the second, C (the
+// token) on both, all falling together, as ESP32-HUB75-MatrixPanel-DMA and
+// esp-hub75 drive the SM5368.
+enum class RowB : uint8_t { Low, Pulse, High, Short };
+// Register sets of the chips, see CFG below. Uniform: the red values of the
+// default set for all three colours, for panels whose green and blue chips
+// stay dark with their own values.
+enum class Registers : uint8_t { Default, Hx6158, Hx6158H, Uniform };
 
 // Register values [set][R, G, B][register]. The first one is overwritten with
 // 0x0200 | (scan lines - 1).
@@ -146,6 +154,7 @@ class Encoder {
   Lanes laneLayout = Lanes::Split;
   bool swapHalves = false;  // 1/64 split: R1 G1 B1 the right half instead of the left
   RowB rowB = RowB::Low;
+  bool invertA = false;  // shift-register row drivers: A idles high, pulses low
   int advanceAt = ROW_CLKS - LOOK_BEHIND;  // clock of the row at which the next row is selected
   Registers registers = Registers::Default;
 
@@ -218,15 +227,18 @@ class Encoder {
   void configBegin() {
     k_ = cfgK();
     lines &= ~(BUS_OE | BUS_LAT | BUS_RGB);
-    // The row driver is flushed by the held-OE upload that follows
-    if (rowSelect == RowSelect::ShiftRegister) lines &= ~BUS_ADDR;
+    // The row driver idles until the held-OE upload that follows flushes it
+    if (rowSelect == RowSelect::ShiftRegister) lines = (lines & ~BUS_ADDR) | rowIdle();
   }
   void configReg(int i) {
-    const uint16_t(&set)[3][32] = CFG[(int)registers];
     uint16_t scan = 0x0200 | (rows - 1);
     if (i == 0) {
       writeReg(scan, scan, scan);
+    } else if (registers == Registers::Uniform) {
+      uint16_t r = CFG[0][0][i];
+      writeReg(r, r, r);
     } else {
+      const uint16_t(&set)[3][32] = CFG[(int)registers];
       writeReg(set[0][i], set[1][i], set[2][i]);
     }
   }
@@ -370,11 +382,18 @@ class Encoder {
 
   void setRow(int row) { lines = (lines & ~BUS_ADDR) | (row << BUS_ADDR_SHIFT); }
 
+  // The row driver lines between pulses.
+  uint16_t rowIdle() const { return (invertA ? BUS_A : 0) | (rowB == RowB::High ? BUS_B : 0); }
+
   // Shift-register row driver lines at clock b of the gap before the OE
   // pulse (b < 0: before the gap). The A pulse is centred in the gap, C
   // covers it with a clock to spare on both sides on the change to row 0.
   uint16_t shiftLines(int b, bool wrapped) const {
+    return (shiftPulses(b, wrapped) ^ (invertA ? BUS_A : 0)) | (rowIdle() & BUS_B);
+  }
+  uint16_t shiftPulses(int b, bool wrapped) const {
     if (b < 0) return 0;
+    if (rowB == RowB::Short) return shortPulse(b - (ROW_CLKS - advanceAt) / 2, wrapped);
     int a0 = (ROW_CLKS - advanceAt - SHIFT_A_CLKS) / 2, a1 = a0 + SHIFT_A_CLKS;
     int b0 = rowB == RowB::Pulse ? a0 - SHIFT_B_LEAD : a0;
     uint16_t l = 0;
@@ -386,10 +405,14 @@ class Encoder {
 
   // Shift-register row driver lines at clock f of a held-OE upload: rows
   // shifts with C low clear the chain, one more with C high loads the token
-  // for row 0. Then the lines stay low until the scan starts.
+  // for row 0. Then the lines idle until the scan starts.
   uint16_t flushLines(int f) const {
+    return (flushPulses(f) ^ (invertA ? BUS_A : 0)) | (rowIdle() & BUS_B);
+  }
+  uint16_t flushPulses(int f) const {
     int k = f / FLUSH_PERIOD, w = f % FLUSH_PERIOD;
     if (k > rows) return 0;
+    if (rowB == RowB::Short) return shortPulse(w - 4, k == rows);
     int a0 = 3, a1 = a0 + SHIFT_A_CLKS;
     int b0 = rowB == RowB::Pulse ? a0 - SHIFT_B_LEAD : a0;
     uint16_t l = 0;
@@ -397,6 +420,12 @@ class Encoder {
     if (rowB == RowB::Pulse && w >= b0 && w < a1) l |= BUS_B;
     if (k == rows && w >= b0 - 1 && w < a1 + 1) l |= BUS_C;
     return l;
+  }
+  // RowB::Short at clock t of the pulse: B and C (with the token) at 0 and 1,
+  // A at 1.
+  static uint16_t shortPulse(int t, bool token) {
+    if (t < 0 || t > 1) return 0;
+    return BUS_B | (t == 1 ? BUS_A : 0) | (token ? BUS_C : 0);
   }
   int flushClks() const { return (rows + 1) * FLUSH_PERIOD; }
 

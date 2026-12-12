@@ -753,14 +753,24 @@ bool Web::apply(Setting& setting, JsonVariantConst value, std::string& error) {
 /**
  * Function used to change settings, valid values are applied and saved
  * even if others are rejected. The response lists the rejected ones.
- * Rejected values are tried again as long as others were applied, as they
- * may depend on each other, e.g. two pins that are swapped.
+ * Pins are checked against the pins after all changes, so two pins can be
+ * swapped. Rejected values are tried again as long as others were applied,
+ * as they may depend on each other.
  */
 int Web::handleSetSettings(const JsonDocument& body, JsonDocument& response) {
   std::vector<std::pair<JsonPairConst, std::string>> pending;
+  std::vector<std::pair<const Setting*, int32_t>> pins;
   for (JsonPairConst pair : body.as<JsonObjectConst>()) {
     pending.emplace_back(pair, std::string());
+    if (!pair.value().is<int32_t>()) continue;
+    for (size_t i = 0; i < storage::settings::count; i++) {
+      const Setting& setting = storage::settings::all[i];
+      if (setting.isPin() && strcmp(setting.path, pair.key().c_str()) == 0) {
+        pins.emplace_back(&setting, pair.value().as<int32_t>());
+      }
+    }
   }
+  storage::settings::setPendingPins(std::move(pins));
   bool changed = false;
   bool progress = true;
   while (progress && !pending.empty()) {
@@ -776,6 +786,7 @@ int Web::handleSetSettings(const JsonDocument& body, JsonDocument& response) {
     }
     pending = std::move(rejected);
   }
+  storage::settings::clearPendingPins();
 
   JsonObject errors = response["errors"].to<JsonObject>();
   for (const auto& [pair, error] : pending) errors[pair.key()] = error;

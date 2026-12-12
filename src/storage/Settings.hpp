@@ -19,7 +19,9 @@
 #include <Arduino.h>
 
 #include <string>
+#include <utility>
 #include <variant>
+#include <vector>
 
 namespace storage::settings {
 
@@ -103,6 +105,14 @@ struct Setting {
 // Checks that a GPIO exists and isn't taken by the flash, the PSRAM or the
 // USB port. -1 (unused) is accepted.
 bool usablePin(int32_t pin, std::string& error);
+
+// Pins changed together, e.g. in one request of the web interface. While
+// set, the check for pins used twice compares against the pins as they are
+// after these changes instead of the current ones, so two pins can be
+// swapped. Changes leading to a pin used twice are left out, they are
+// rejected when applied. Cleared by clearPendingPins().
+void setPendingPins(std::vector<std::pair<const Setting*, int32_t>> pins);
+void clearPendingPins();
 
 // All settings of the device, in the order of the configuration file
 extern Setting all[];

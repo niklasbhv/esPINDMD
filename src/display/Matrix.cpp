@@ -124,7 +124,8 @@ void Matrix::begin() {
   config.swap_halves = sm16380_swap_halves;
   config.lanes = sm16380_lanes.c_str();
   config.row_shift = sm16380_row_shift;
-  config.row_b_pulse = sm16380_row_b == ROW_B_PULSE;
+  config.row_b = sm16380_row_b.c_str();
+  config.row_a_inverted = sm16380_row_a_inverted;
   config.seamless = sm16380_seamless;
   config.registers = sm16380_registers.c_str();
   config.reverse_chain = sm16380_reverse_chain;

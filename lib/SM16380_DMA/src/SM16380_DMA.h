@@ -54,8 +54,10 @@ struct SM16380Layout {
   // Clock of a row (of 232) at which the next row is selected, before the
   // OE pulse at clock 0 of the next row.
   int advanceAt = sm16380::ROW_CLKS - sm16380::LOOK_BEHIND;
-  // Shift-register row drivers: B low, or pulsed ahead of A.
+  // Shift-register row drivers: B low, pulsed ahead of A, high or short, and
+  // whether A idles high with low pulses.
   sm16380::RowB rowB = sm16380::RowB::Low;
+  bool invertA = false;
   sm16380::Registers registers = sm16380::Registers::Default;
 };
 

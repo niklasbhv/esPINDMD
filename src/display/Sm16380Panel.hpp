@@ -56,6 +56,10 @@ class Sm16380Panel : public Panel, public Adafruit_GFX {
   // Unscaled picture in RGB565, so changing the brightness keeps it
   uint16_t* _frame = nullptr;
   uint8_t _brightness = 255;
+  // Driver statistics already reported on the serial console
+  SM16380Stats _reported = {};
+
+  void reportStats();
   // RGB565 channel value to the scaled 4 bit level, per brightness
   uint8_t _levels5[32] = {};
   uint8_t _levels6[64] = {};
