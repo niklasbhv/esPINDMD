@@ -1,7 +1,3 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 StubbyDevs. SM16380_DMA is free software under the GNU
-// GPL v3 or later; see LICENSE. It comes with ABSOLUTELY NO WARRANTY.
-// Modified for esPINDMD in 2026, see README.md for the changes.
 // SM16380 stream encoder: turns a frame into the exact sequence of line states
 // (one 16-bit word per bus cycle) that drives an SM16380 S-PWM panel.
 //
@@ -36,25 +32,17 @@
 
 namespace sm16380 {
 
-// One panel: 128 x 64. At 1/32 scan (the default) each colour lane drives
-// one half (top: R1 G1 B1, bottom: R2 G2 B2) with 8 chips of 16 columns. At
-// 1/64 scan each chip drives all 64 rows, so each lane drives the left or the
-// right half with 4 chips (esPINDMD).
-constexpr int PANEL_W = 128, PANEL_H = 64;
+// One panel: 128 x 64, 1/32 scan, 8 chips per colour lane (16 columns each).
+constexpr int PANEL_W = 128, PANEL_H = 64, ROWS = 32, CHIPS = 8;
 constexpr int MAX_PANELS = 3;
-constexpr int MAX_ROWS = 64;
 constexpr int ROW_CLKS = 232;    // panel clocks per row
 constexpr int LOOK_BEHIND = 28;  // row address change, clocks before the row's OE pulse
 constexpr int OE_CLKS = 4;
-// Shift-register row drivers (SM5368, DP32020, esPINDMD): clocks of their
-// select pulse, C (data) and B (latch) on all of them, A (shift clock) on
-// the last ones
-constexpr int SHIFT_CLKS = 3, SHIFT_A_FROM = 1;
+constexpr int SCAN_CLKS = ROW_CLKS * ROWS;
 
 constexpr uint16_t BUS_RGB = 0x3f;
 constexpr int BUS_ADDR_SHIFT = 6;
 constexpr uint16_t BUS_ADDR = 0x1f << BUS_ADDR_SHIFT;
-constexpr uint16_t BUS_A = 1 << BUS_ADDR_SHIFT, BUS_B = 1 << (BUS_ADDR_SHIFT + 1), BUS_C = 1 << (BUS_ADDR_SHIFT + 2);
 constexpr uint16_t BUS_LAT = 1 << 11, BUS_OE = 1 << 12, BUS_CLK = 1 << 13;
 constexpr int BUS_LINES = 14;
 
@@ -73,49 +61,8 @@ static const uint16_t CFG_B[32] = {0x021f, 0x0300, 0x0400, 0x0500, 0x0600, 0x072
                                    0x1200, 0x1308, 0x1432, 0x1500, 0x1630, 0x1700, 0x1801, 0x1903,
                                    0x1a01, 0x1b14, 0x1c8f, 0x1d00, 0x1e00, 0x1f0c, 0x2000, 0x2200};
 
-// esPINDMD: register sets for 1/64 scan panels, kingdo9 sm16380sh.profiles
-// regtype58 "P2.5 - SM16380SH - HX6158 - 1/64" and regtype64 "P2.5 -
-// SM16380SH - HX6158H - 1/64". The defaults above are tagged 1/32 there.
-static const uint16_t CFG_HX6158_R[32] = {0x023f, 0x0300, 0x0400, 0x0500, 0x0600, 0x0725, 0x0800, 0x0900,
-                                          0x0a02, 0x0b0c, 0x0c30, 0x0d00, 0x0e05, 0x0f40, 0x1000, 0x1100,
-                                          0x1200, 0x1308, 0x1414, 0x1500, 0x1630, 0x1700, 0x1803, 0x1905,
-                                          0x1a01, 0x1b14, 0x1c12, 0x1d00, 0x1e00, 0x1f0c, 0x2000, 0x2200};
-static const uint16_t CFG_HX6158_G[32] = {0x023f, 0x0300, 0x0400, 0x0500, 0x0600, 0x0725, 0x0800, 0x0900,
-                                          0x0a02, 0x0b0c, 0x0c18, 0x0d00, 0x0e05, 0x0f40, 0x1000, 0x1100,
-                                          0x1200, 0x1308, 0x1412, 0x1500, 0x1630, 0x1700, 0x1802, 0x1904,
-                                          0x1a01, 0x1b14, 0x1c8f, 0x1d00, 0x1e00, 0x1f0c, 0x2000, 0x2200};
-static const uint16_t CFG_HX6158_B[32] = {0x023f, 0x0300, 0x0400, 0x0500, 0x0600, 0x0725, 0x0800, 0x0900,
-                                          0x0a02, 0x0b0c, 0x0c24, 0x0d00, 0x0e05, 0x0f40, 0x1000, 0x1100,
-                                          0x1200, 0x1308, 0x1412, 0x1500, 0x1630, 0x1700, 0x1802, 0x1904,
-                                          0x1a01, 0x1b14, 0x1c8f, 0x1d00, 0x1e00, 0x1f0c, 0x2000, 0x2200};
-static const uint16_t CFG_HX6158H_R[32] = {0x023f, 0x0300, 0x0400, 0x0500, 0x0600, 0x0768, 0x0800, 0x0900,
-                                           0x0a02, 0x0b0c, 0x0c08, 0x0d00, 0x0e05, 0x0f40, 0x1000, 0x1100,
-                                           0x1200, 0x1300, 0x1404, 0x1500, 0x162e, 0x1700, 0x1803, 0x1907,
-                                           0x1a03, 0x1b14, 0x1c12, 0x1d00, 0x1e00, 0x1f0c, 0x2000, 0x2200};
-static const uint16_t CFG_HX6158H_G[32] = {0x023f, 0x0300, 0x0400, 0x0500, 0x0600, 0x0769, 0x0800, 0x0900,
-                                           0x0a02, 0x0b0c, 0x0c20, 0x0d00, 0x0e05, 0x0f40, 0x1000, 0x1100,
-                                           0x1200, 0x1300, 0x1422, 0x1520, 0x162e, 0x1700, 0x1801, 0x1907,
-                                           0x1a01, 0x1b14, 0x1c8f, 0x1d00, 0x1e00, 0x1f0c, 0x2000, 0x2200};
-static const uint16_t CFG_HX6158H_B[32] = {0x023f, 0x0300, 0x0400, 0x0500, 0x0600, 0x076b, 0x0800, 0x0900,
-                                           0x0a02, 0x0b0c, 0x0c18, 0x0d00, 0x0e05, 0x0f40, 0x1000, 0x1100,
-                                           0x1200, 0x1300, 0x1412, 0x1520, 0x162e, 0x1700, 0x1801, 0x1907,
-                                           0x1a01, 0x1b14, 0x1c8f, 0x1d00, 0x1e00, 0x1f0c, 0x2000, 0x2200};
-
-// esPINDMD: which register set the config writes
-enum class Registers : uint8_t { Default, Hx6158, Hx6158H };
-
 // Which corner panel of the arrangement the controller plugs into.
 enum class Corner : uint8_t { TopLeft, TopRight, BottomLeft, BottomRight };
-
-// How the panel selects its row (esPINDMD): a binary address on A-E (SM5166
-// and other decoders, up to 32 rows), or a shift register walking a single
-// selected row along (SM5368, DP32020): C is its data, A its clock, B its latch.
-enum class RowSelect : uint8_t { Binary, ShiftRegister };
-
-// Which colour lanes drive which columns at 1/64 scan (esPINDMD): R1 G1 B1 the
-// left and R2 G2 B2 the right half (4 chips each), or one of them the full
-// width (8 chips) with the other one unused.
-enum class Lanes : uint8_t { Split, First, Second };
 
 // A buffer of bus words.
 struct Stream {
@@ -127,7 +74,6 @@ struct Stream {
 // the row, OE clocks left, and whether a held-OE opener is still running.
 struct ScanState {
   int row, phase, oeLeft;
-  int shiftLeft;  // clocks left of a shift-register row select pulse (esPINDMD)
   bool opener;
 };
 
@@ -143,25 +89,7 @@ class Encoder {
   // ---- layout
   int panelsX = 1, panelsY = 1, nPanels = 1;
   int width = PANEL_W, height = PANEL_H;  // the whole picture
-  // Scan lines of the panel, 32 or 64, and how it selects them (esPINDMD).
-  // Set before setLayout().
-  int rows = 32;
-  RowSelect rowSelect = RowSelect::Binary;
-  // 1/64 scan: which lanes drive which columns, and with Split whether R1 G1
-  // B1 drive the right half instead of the left one
-  Lanes laneLayout = Lanes::Split;
-  // Shift-register row drivers (esPINDMD): the clock of a row at which the
-  // select pulse for the next row starts (the binary address changes at
-  // ROW_CLKS - LOOK_BEHIND), and whether B stays high all the time instead
-  // of only during the pulse (B is the latch or the discharge enable,
-  // depending on the source)
-  int shiftAt = ROW_CLKS - LOOK_BEHIND;
-  bool shiftBHigh = false;
-  // Register set of the config (esPINDMD)
-  Registers registers = Registers::Default;
-  bool swapHalves = false;
-  int laneChips = 8;  // chips per colour lane of one panel
-  int chainChips = 8;
+  int chainChips = CHIPS;
   // The first chip shifted out ends up in the panel farthest from the
   // controller (plain shift-register order). Inside a panel it is the left edge.
   bool firstShiftIsFar = true;
@@ -179,9 +107,7 @@ class Encoder {
     nPanels = px * py;
     width = PANEL_W * px;
     height = PANEL_H * py;
-    bool oneLane = rows * 2 != PANEL_H && laneLayout != Lanes::Split;
-    laneChips = PANEL_W * PANEL_H / ((oneLane ? 1 : 2) * rows * 16);
-    chainChips = laneChips * nPanels;
+    chainChips = CHIPS * nPanels;
     bool top = first == Corner::TopLeft || first == Corner::TopRight;
     bool left = first == Corner::TopLeft || first == Corner::BottomLeft;
     for (int k = 0; k < nPanels; k++) {
@@ -206,12 +132,6 @@ class Encoder {
   // Config words per clock: 1.2 us per clock whatever the bus rate.
   int cfgK() const { return 8 * 24 / busDiv; }
 
-  int scanClks() const { return ROW_CLKS * rows; }
-  // Clock of a row at which the next row is selected
-  int rowChangeAt() const {
-    return rowSelect == RowSelect::ShiftRegister ? shiftAt : ROW_CLKS - LOOK_BEHIND;
-  }
-
   void reset() {
     sc = ScanState{};
     lines = prev = 0;
@@ -232,19 +152,7 @@ class Encoder {
     k_ = cfgK();
     lines &= ~(BUS_OE | BUS_LAT | BUS_RGB);
   }
-  void configReg(int i) {
-    if (i == 0) {
-      // The scan lines (esPINDMD)
-      uint16_t scan = 0x0200 | (rows - 1);
-      writeReg(scan, scan, scan);
-    } else if (registers == Registers::Hx6158) {
-      writeReg(CFG_HX6158_R[i], CFG_HX6158_G[i], CFG_HX6158_B[i]);
-    } else if (registers == Registers::Hx6158H) {
-      writeReg(CFG_HX6158H_R[i], CFG_HX6158H_G[i], CFG_HX6158H_B[i]);
-    } else {
-      writeReg(CFG_R[i], CFG_G[i], CFG_B[i]);
-    }
-  }
+  void configReg(int i) { writeReg(CFG_R[i], CFG_G[i], CFG_B[i]); }
   static constexpr int CONFIG_PAUSE_WORDS = 2016 * 10;  // ~2 ms at the default 10 M words/s (the DMA driver scales it)
 
   // The frame's upload. continuous: keep scanning through it (no blank) and
@@ -255,18 +163,17 @@ class Encoder {
     lines &= ~(BUS_LAT | BUS_RGB);
     uint32_t clocks0 = clocks;
     if (!continuous) {
-      sc = ScanState{0, 0, 1 << 30, 0, true};
-      lines &= ~BUS_ADDR;
-      if (rowSelect == RowSelect::Binary) setRow(0);
+      sc = ScanState{0, 0, 1 << 30, true};
+      setRow(0);
     }
-    if (k_ == 2 && !(out->n & 1) && out->n + 2 * (size_t)rows * 16 * chainChips * 16 <= out->cap) {
+    if (k_ == 2 && !(out->n & 1) && out->n + 2 * (size_t)ROWS * 16 * chainChips * 16 <= out->cap) {
       uploadData2();
     } else {
-      for (int y = 0; y < rows; y++)
+      for (int y = 0; y < ROWS; y++)
         for (int slot = 0; slot < 16; slot++)
           for (int c = 0; c < chainChips; c++) {
-            uint16_t pt, pb;
-            lanePixels(c, slot, y, pt, pb);
+            int p = chipPanel(c), lx = (c % CHIPS) * 16 + slot;
+            uint16_t pt = fb[pixIdx(p, lx, y)], pb = fb[pixIdx(p, lx, y + ROWS)];
             bool last = c == chainChips - 1;
             for (int bit = 15; bit >= 0; bit--) {
               uint16_t d = (bit >= 9 && bit <= 12) ? lanes(pt, pb, bit - 9) : 0;
@@ -282,13 +189,13 @@ class Encoder {
     // Continuous: scan on to a whole number of passes, so every upload starts
     // in the same scan state (and its control bits can be reused, see patch).
     if (continuous)
-      while ((clocks - clocks0) % scanClks()) tick<false>(0, false);
+      while ((clocks - clocks0) % SCAN_CLKS) tick<false>(0, false);
   }
 
   // One full scan pass. From the same start state it is always the same
   // words and ends in the same state.
   void scanPass() {
-    for (int i = 0, n = scanClks(); i < n; i++) tick<true>(0, false);
+    for (int i = 0; i < SCAN_CLKS; i++) tick<true>(0, false);
   }
 
   // Rewrite only the pixel bits of an upload encoded at upK = 2 (control
@@ -296,11 +203,11 @@ class Encoder {
   void patch(Stream &p) const {
     uint32_t *w = (uint32_t *)p.buf;
     const uint32_t keep = ~((uint32_t)BUS_RGB | (uint32_t)BUS_RGB << 16);
-    for (int y = 0; y < rows; y++)
+    for (int y = 0; y < ROWS; y++)
       for (int slot = 0; slot < 16; slot++)
         for (int k = 0; k < chainChips; k++) {
-          uint16_t pt, pb;
-          lanePixels(k, slot, y, pt, pb);
+          int pn = chipPanel(k), lx = (k % CHIPS) * 16 + slot;
+          uint16_t pt = fb[pixIdx(pn, lx, y)], pb = fb[pixIdx(pn, lx, y + ROWS)];
           uint32_t *c = w + ((y * 16 + slot) * chainChips + k) * 16 + 3;  // the clocks for bits 12..9
           for (int lb = 3; lb >= 0; lb--, c++) {
             uint32_t d = lanes(pt, pb, lb);
@@ -314,50 +221,7 @@ class Encoder {
     return q.rot ? (q.oy + PANEL_H - 1 - ly) * width + q.ox + PANEL_W - 1 - lx : (q.oy + ly) * width + q.ox + lx;
   }
   // The panel chip c of the chain (0 = shifted first) sits in.
-  int chipPanel(int c) const { return firstShiftIsFar ? nPanels - 1 - c / laneChips : c / laneChips; }
-
-  // The pixels of the first (R1 G1 B1) and the second (R2 G2 B2) lane that
-  // chip c of the chain gets for slot and row y (esPINDMD: 1/64 scan).
-  void lanePixels(int c, int slot, int y, uint16_t &first, uint16_t &second) const {
-    int p = chipPanel(c), lx = (c % laneChips) * 16 + slot;
-    if (rows * 2 == PANEL_H) {
-      first = fb[pixIdx(p, lx, y)];
-      second = fb[pixIdx(p, lx, y + rows)];
-    } else if (laneLayout == Lanes::First) {
-      first = fb[pixIdx(p, lx, y)];
-      second = 0;
-    } else if (laneLayout == Lanes::Second) {
-      first = 0;
-      second = fb[pixIdx(p, lx, y)];
-    } else {
-      int half = PANEL_W / 2;
-      first = fb[pixIdx(p, lx + (swapHalves ? half : 0), y)];
-      second = fb[pixIdx(p, lx + (swapHalves ? 0 : half), y)];
-    }
-  }
-
-  // Moves on to the next row with the address lines in L (esPINDMD: also
-  // starts the select pulse of shift-register row drivers).
-  void nextRow(int &row, int &shiftLeft, uint16_t &L) const {
-    row = (row + 1) & (rows - 1);
-    if (rowSelect == RowSelect::Binary) {
-      L = (L & ~BUS_ADDR) | (row << BUS_ADDR_SHIFT);
-    } else {
-      shiftLeft = SHIFT_CLKS;
-    }
-  }
-
-  // The address lines of a shift-register row select pulse, one clock of it
-  // gone each call. The row driver takes C on the rising edge of A and the
-  // selected row walks on by one, a 1 on C starts it over at row 0.
-  void shiftPulse(int row, int &shiftLeft, uint16_t &L) const {
-    L &= ~(BUS_A | BUS_B | BUS_C);
-    if (shiftBHigh) L |= BUS_B;
-    if (shiftLeft <= 0) return;
-    L |= BUS_B | (row == 0 ? BUS_C : 0);
-    if (SHIFT_CLKS - shiftLeft >= SHIFT_A_FROM) L |= BUS_A;
-    shiftLeft--;
-  }
+  int chipPanel(int c) const { return firstShiftIsFar ? nPanels - 1 - c / CHIPS : c / CHIPS; }
 
   // Lane bits for level bit lb (0..3) of a top-half and a bottom-half pixel.
   static uint16_t lanes(uint16_t top, uint16_t bot, int lb) {
@@ -406,10 +270,12 @@ class Encoder {
   template <bool FAST>
   void tick(uint16_t data, bool latch) {
     if (!sc.opener) {
-      if (sc.phase == rowChangeAt()) nextRow(sc.row, sc.shiftLeft, lines);
+      if (sc.phase == ROW_CLKS - LOOK_BEHIND) {
+        sc.row = (sc.row + 1) & (ROWS - 1);
+        setRow(sc.row);
+      }
       if (sc.phase == 0 && sc.oeLeft == 0) sc.oeLeft = OE_CLKS;
     }
-    if (rowSelect == RowSelect::ShiftRegister) shiftPulse(sc.row, sc.shiftLeft, lines);
     lines = (lines & ~BUS_RGB) | data;
     if (latch) lines |= BUS_LAT;
     if (sc.oeLeft > 0) lines |= BUS_OE;
@@ -473,20 +339,19 @@ class Encoder {
   // upload(), with the state in locals and one 32-bit store per clock (with
   // the state in memory every store forced a reload: ~37 ms a frame on the S3).
   void uploadData2() {
-    int row = sc.row, phase = sc.phase, oeLeft = sc.oeLeft, shiftLeft = sc.shiftLeft;
+    int row = sc.row, phase = sc.phase, oeLeft = sc.oeLeft;
     bool opener = sc.opener;
-    const bool shiftRows = rowSelect == RowSelect::ShiftRegister;
-    const int changeAt = rowChangeAt();
     uint16_t L = lines;
     uint32_t *o = (uint32_t *)(out->buf + out->n);
 #define SM16380_TICK2(data, latch)                     \
   do {                                                 \
     if (!opener) {                                     \
-      if (phase == changeAt)                           \
-        nextRow(row, shiftLeft, L);                    \
+      if (phase == ROW_CLKS - LOOK_BEHIND) {           \
+        row = (row + 1) & (ROWS - 1);                  \
+        L = (L & ~BUS_ADDR) | (row << BUS_ADDR_SHIFT); \
+      }                                                \
       if (phase == 0 && oeLeft == 0) oeLeft = OE_CLKS; \
     }                                                  \
-    if (shiftRows) shiftPulse(row, shiftLeft, L);      \
     L = (L & ~BUS_RGB) | (data);                       \
     if (latch) L |= BUS_LAT;                           \
     if (oeLeft > 0) L |= BUS_OE;                       \
@@ -502,11 +367,11 @@ class Encoder {
       phase = 0;                                       \
     }                                                  \
   } while (0)
-    for (int y = 0; y < rows; y++)
+    for (int y = 0; y < ROWS; y++)
       for (int slot = 0; slot < 16; slot++)
         for (int c = 0; c < chainChips; c++) {
-          uint16_t pt, pb;
-          lanePixels(c, slot, y, pt, pb);
+          int p = chipPanel(c), lx = (c % CHIPS) * 16 + slot;
+          uint16_t pt = fb[pixIdx(p, lx, y)], pb = fb[pixIdx(p, lx, y + ROWS)];
           bool last = c == chainChips - 1;
           // word = level << 9: bits 15..13 zero, 12..9 the level, 8..0 zero
           SM16380_TICK2(0, false);
@@ -520,10 +385,10 @@ class Encoder {
           SM16380_TICK2(0, last);
         }
 #undef SM16380_TICK2
-    sc = ScanState{row, phase, oeLeft, shiftLeft, opener};
+    sc = ScanState{row, phase, oeLeft, opener};
     lines = prev = L;
     out->n = (uint16_t *)o - out->buf;
-    clocks += rows * 16 * chainChips * 16;
+    clocks += ROWS * 16 * chainChips * 16;
   }
 };
 

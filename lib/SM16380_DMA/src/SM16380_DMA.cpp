@@ -1,8 +1,6 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 StubbyDevs. SM16380_DMA is free software under the GNU
-// GPL v3 or later; see LICENSE. It comes with ABSOLUTELY NO WARRANTY.
-// Modified for esPINDMD in 2026, see README.md for the changes.
 // LCD_CAM + GDMA streaming for SM16380_DMA.h.
+//
+// Modified for esPINDMD, see README.md.
 //
 // LCD_CAM in i80 mode streams 16-bit words from GDMA, one every 100 ns
 // (160 MHz / busDiv). The panel CLK is bus bit 13, not the LCD's own WR clock,
@@ -18,8 +16,8 @@
 #include "SM16380_DMA.h"
 
 #include <esp_cache.h>
-#include <esp_idf_version.h>
 #include <esp_heap_caps.h>
+#include <esp_idf_version.h>
 #include <esp_private/gdma.h>
 #include <esp_private/periph_ctrl.h>
 #include <esp_rom_gpio.h>
@@ -91,9 +89,7 @@ void SM16380Panel::freeAll() {
   }
   heap_caps_free(fb_);
   heap_caps_free(pause_);
-  heap_caps_free(scanTmp_.buf);
   fb_ = pause_ = nullptr;
-  scanTmp_ = {};
   enc_.fb = nullptr;
 }
 
@@ -154,36 +150,6 @@ int SM16380Panel::pauseDescs() const {
   return (words + PAUSE_WORDS - 1) / PAUSE_WORDS;
 }
 
-// esPINDMD: the scan pass in scanTmp_ as a chain of two-row blocks, identical
-// blocks pointing at the same buffer of c. False if c has too few buffers for
-// the distinct blocks (it then holds nothing usable).
-bool SM16380Panel::buildScan(Chain &c) {
-  const size_t blockBytes = SCAN_BLOCK_WORDS * 2;
-  if (scanTmp_.n != (size_t)scanBlocks_ * SCAN_BLOCK_WORDS) return false;
-  dma_descriptor_t *d = DESC(c);
-  int used = 0;
-  for (int i = 0; i < scanBlocks_; i++) {
-    const uint16_t *block = scanTmp_.buf + (size_t)i * SCAN_BLOCK_WORDS;
-    int slot = 0;
-    while (slot < used && memcmp(c.s.buf + (size_t)slot * SCAN_BLOCK_WORDS, block, blockBytes)) slot++;
-    if (slot == used) {
-      if (used == scanPoolBlocks_) return false;
-      memcpy(c.s.buf + (size_t)slot * SCAN_BLOCK_WORDS, block, blockBytes);
-      used++;
-    }
-    d[i].dw0.size = blockBytes;
-    d[i].dw0.length = blockBytes;
-    d[i].dw0.err_eof = 0;
-    d[i].dw0.suc_eof = 0;
-    d[i].dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
-    d[i].buffer = (uint8_t *)(c.s.buf + (size_t)slot * SCAN_BLOCK_WORDS);
-    d[i].next = i + 1 < scanBlocks_ ? &d[i + 1] : nullptr;
-  }
-  c.nDesc = scanBlocks_;
-  c.s.n = (size_t)used * SCAN_BLOCK_WORDS;
-  return true;
-}
-
 void *SM16380Panel::firstDesc(Chain &c) { return &DESC(c)[0]; }
 
 void SM16380Panel::link(Chain &from, void *to) { DESC(from)[from.nDesc - 1].next = (dma_descriptor_t *)to; }
@@ -198,23 +164,6 @@ bool SM16380Panel::begin(const SM16380Pins &pins, const SM16380Layout &layout) {
     log_e("SM16380: %dx%d panels: 1 to %d panels in all", layout.panelsX, layout.panelsY, MAX_PANELS);
     return false;
   }
-  // esPINDMD: 1/64 scan needs a shift-register row driver, A-E only address 32 rows
-  if ((layout.scan != 32 && layout.scan != 64) || (layout.scan == 64 && layout.rowSelect == RowSelect::Binary)) {
-    log_e("SM16380: 1/%d scan with %s row select is not supported", layout.scan,
-          layout.rowSelect == RowSelect::Binary ? "binary" : "shift-register");
-    return false;
-  }
-  enc_.rows = layout.scan;
-  enc_.rowSelect = layout.rowSelect;
-  enc_.laneLayout = layout.lanes;
-  if (layout.shiftAt < 0 || layout.shiftAt >= ROW_CLKS - SHIFT_CLKS) {
-    log_e("SM16380: row shift at clock %d, allowed is 0 to %d", layout.shiftAt, ROW_CLKS - SHIFT_CLKS - 1);
-    return false;
-  }
-  enc_.shiftAt = layout.shiftAt;
-  enc_.shiftBHigh = layout.shiftBHigh;
-  enc_.registers = layout.registers;
-  enc_.swapHalves = layout.swapHalves;
   enc_.firstShiftIsFar = layout.firstShiftIsFar;
   enc_.setLayout(layout.panelsX, layout.panelsY, layout.first, layout.snake);
   const int chips = enc_.chainChips;
@@ -226,17 +175,10 @@ bool SM16380Panel::begin(const SM16380Pins &pins, const SM16380Layout &layout) {
   size_t regWords = (size_t)(40 + 6 * (chips * 16 + 8)) * enc_.cfgK() + 32;
   size_t cfgWords = 32 * regWords;
   int cfgDesc = 32 * ((int)(regWords * 2 / DESC_BYTES) + 2 + pauseDescs());
-  // Upload: every chip's 16 bits for all rows x 16 slots, plus up to a pass of padding.
-  size_t upWords = (size_t)(enc_.rows * 16 * chips * 16 + enc_.scanClks() + 64) * enc_.upK;
-  // esPINDMD: the scan pass is encoded into PSRAM and cut into shared blocks
-  size_t scanWords = 2 * enc_.scanClks();
-  scanBlocks_ = enc_.rows / 2;
-  scanPoolBlocks_ = enc_.rowSelect == RowSelect::ShiftRegister ? SHIFT_SCAN_BLOCKS : scanBlocks_;
-  scanTmp_.cap = scanWords;
-  scanTmp_.buf = (uint16_t *)heap_caps_aligned_alloc(64, (scanWords + 32) * 2, MALLOC_CAP_SPIRAM);
-  bool ok = fb_ && pause_ && scanTmp_.buf &&
-            alloc(scan_[0], (size_t)scanPoolBlocks_ * SCAN_BLOCK_WORDS, false, scanBlocks_ + 1) &&
-            alloc(scan_[1], (size_t)scanPoolBlocks_ * SCAN_BLOCK_WORDS, false, scanBlocks_ + 1) &&
+  // Upload: every chip's 16 bits for 32 rows x 16 slots, plus up to a pass of padding.
+  size_t upWords = (size_t)(ROWS * 16 * chips * 16 + SCAN_CLKS + 64) * enc_.upK;
+  size_t scanWords = 2 * SCAN_CLKS;
+  bool ok = fb_ && pause_ && alloc(scan_[0], scanWords, false) && alloc(scan_[1], scanWords, false) &&
             alloc(cfg_, cfgWords, true, cfgDesc) && alloc(prog_[0], upWords, true) && alloc(prog_[1], upWords, true);
   if (!ok) {
     log_e("SM16380: out of memory (needs ~%u KB PSRAM)", (unsigned)((cfgWords + 2 * upWords) * 2 / 1024));
@@ -248,7 +190,7 @@ bool SM16380Panel::begin(const SM16380Pins &pins, const SM16380Layout &layout) {
   gdma_channel_handle_t ch;
   gdma_channel_alloc_config_t cc = {};
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
-  // esPINDMD: ESP-IDF 6 allocates TX and RX channels in one call
+  // ESP-IDF 6 allocates the TX and RX channel of a pair in one call, only TX is needed
   if (gdma_new_ahb_channel(&cc, &ch, nullptr) != ESP_OK) {
 #else
   cc.direction = GDMA_CHANNEL_DIRECTION_TX;
@@ -313,25 +255,6 @@ bool SM16380Panel::begin(const SM16380Pins &pins, const SM16380Layout &layout) {
   log_i("SM16380: %dx%d (%d panels), GDMA channel %d, %.2f M words/s", enc_.width, enc_.height, enc_.nPanels, dmaCh_,
         160.0 / enc_.busDiv);
   return true;
-}
-
-// esPINDMD: tear down, waits for a running show() or flash hold first
-void SM16380Panel::end() {
-  if (!lock_) return;
-  xSemaphoreTake((SemaphoreHandle_t)lock_, portMAX_DELAY);
-  gdma_stop(CHAN);
-  LCD_CAM.lcd_user.lcd_start = 0;
-  LCD_CAM.lcd_user.lcd_update = 1;
-  LCD_CAM.lcd_user.lcd_reset = 1;
-  gdma_reset(CHAN);
-  LCD_CAM.lcd_misc.lcd_afifo_reset = 1;
-  gdma_disconnect(CHAN);
-  gdma_del_channel(CHAN);
-  dmaChan_ = nullptr;
-  running_ = false;
-  freeAll();
-  vSemaphoreDelete((SemaphoreHandle_t)lock_);
-  lock_ = nullptr;
 }
 
 void SM16380Panel::fill(uint16_t rgb444) {
@@ -465,18 +388,14 @@ bool SM16380Panel::showLocked(bool config) {
   } else {
     scanStartSc_[next] = enc_.sc;
     scanStartLines_[next] = enc_.lines;
-    enc_.out = &scanTmp_;
-    scanTmp_.n = 0;
+    enc_.out = &s.s;
+    s.s.n = 0;
     enc_.scanPass();
-    // esPINDMD: shared blocks instead of the whole pass, see buildScan()
-    if (!enc_.overflow && !buildScan(s)) {
-      enc_.overflow = true;
-      log_e("SM16380: the scan pass has more distinct blocks than buffers");
-    }
     scanEndSc_[next] = enc_.sc;
     scanEndLines_[next] = enc_.lines;
     scanCached_[next] = !enc_.overflow;
   }
+  finish(s);
   if (enc_.overflow) {
     enc_.sc = keepSc;  // nothing goes out, so the encoder state stays with the hardware
     enc_.lines = keepLines;

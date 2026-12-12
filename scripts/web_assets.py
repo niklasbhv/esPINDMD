@@ -101,6 +101,27 @@ def ignored_libraries():
     return {v.strip() for v in value if v.strip()}
 
 
+def idf_versions_files(platform, mcu):
+    """The versions.txt files of the ESP-IDF libraries precompiled for the
+    chip: Arduino core 3 has a package per chip, core 4 one package with a
+    directory per chip"""
+    candidates = [
+        ("framework-arduinoespressif32-%s-libs" % mcu, ""),
+        ("framework-arduinoespressif32-libs", mcu),
+    ]
+    for package, subdir in candidates:
+        # Unknown packages raise instead of returning nothing
+        try:
+            libs_dir = platform.get_package_dir(package)
+        except KeyError:
+            continue
+        if not libs_dir:
+            continue
+        path = os.path.join(libs_dir, subdir, "versions.txt")
+        if os.path.exists(path):
+            yield path
+
+
 def collect_components():
     """Components of the firmware as (name, version, license, url, text)"""
     components = []
@@ -159,12 +180,12 @@ def collect_components():
     # ESP-IDF, precompiled by the Arduino core for each chip
     mcu = env.BoardConfig().get("build.mcu", "esp32")
     idf_version = ""
-    libs_dir = platform.get_package_dir(
-        "framework-arduinoespressif32-%s-libs" % mcu)
-    if libs_dir and os.path.exists(os.path.join(libs_dir, "versions.txt")):
-        for line in read_text(os.path.join(libs_dir, "versions.txt")).splitlines():
+    for versions in idf_versions_files(platform, mcu):
+        for line in read_text(versions).splitlines():
             if line.startswith("esp-idf:"):
                 idf_version = line.split(":", 1)[1].split()[0]
+        if idf_version:
+            break
     idf_url = "https://github.com/espressif/esp-idf"
     add("ESP-IDF", idf_version, "Apache-2.0", idf_url,
         os.path.join(project_dir, "LICENSE"),

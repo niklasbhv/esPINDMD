@@ -1,7 +1,3 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 StubbyDevs. SM16380_DMA is free software under the GNU
-// GPL v3 or later; see LICENSE. It comes with ABSOLUTELY NO WARRANTY.
-// Modified for esPINDMD in 2026, see README.md for the changes.
 // SM16380_DMA: an ESP32-S3 driver for HUB75 LED panels with SM16380 S-PWM
 // column drivers (128 x 64, 1/32 scan, binary A-E row decoder such as the
 // SM5166).
@@ -45,20 +41,6 @@ struct SM16380Layout {
   // Order chips leave the chain in. true for every panel tested so far; flip
   // it if a 2-panel picture shows up with its halves swapped.
   bool firstShiftIsFar = true;
-  // esPINDMD: scan lines (32 or 64) and how the panel selects them. 1/64
-  // needs a shift-register row driver (SM5368, DP32020).
-  uint8_t scan = 32;
-  sm16380::RowSelect rowSelect = sm16380::RowSelect::Binary;
-  // esPINDMD: 1/64 scan, which lanes drive which columns, see sm16380::Lanes,
-  // and with Split whether R1 G1 B1 drive the right half instead of the left
-  sm16380::Lanes lanes = sm16380::Lanes::Split;
-  // esPINDMD: shift-register row drivers, the clock of a row (0..228) at which
-  // the next row is selected, and whether B stays high, see sm16380::Encoder
-  int shiftAt = sm16380::ROW_CLKS - sm16380::LOOK_BEHIND;
-  bool shiftBHigh = false;
-  // esPINDMD: register set of the chip config, see sm16380::Registers
-  sm16380::Registers registers = sm16380::Registers::Default;
-  bool swapHalves = false;
 };
 
 struct SM16380Stats {
@@ -75,11 +57,6 @@ class SM16380Panel {
   // False (and nothing allocated) if out of memory, no GDMA channel is free,
   // the layout has more than 3 panels, or it was already called.
   bool begin(const SM16380Pins &pins, const SM16380Layout &layout = SM16380Layout());
-  // esPINDMD: stops the LCD and the DMA and frees everything begin()
-  // allocated, including the GDMA channel. The pins stay assigned to the
-  // LCD_CAM. begin() can't be called again on the same object.
-  void end();
-  ~SM16380Panel() { end(); }
 
   int width() const { return enc_.width; }
   int height() const { return enc_.height; }
@@ -146,16 +123,9 @@ class SM16380Panel {
   };
 
   static const int PAUSE_WORDS = 2016;  // one 4032-byte descriptor of idle lines
-  // esPINDMD: a scan chain is cut into blocks of two rows (1856 bytes, whole
-  // 64-byte blocks), identical blocks share their buffer. With a shift-register
-  // row driver every block but the one selecting row 0 is the same, so the
-  // chain needs a few blocks of internal RAM instead of a whole pass.
-  static const int SCAN_BLOCK_WORDS = 2 * 2 * sm16380::ROW_CLKS;
-  static const int SHIFT_SCAN_BLOCKS = 4;
 
   int pauseDescs() const;
   bool alloc(Chain &c, size_t words, bool psram, int maxDesc = 0);
-  bool buildScan(Chain &c);
   void freeAll();
   void buildConfig();
   void finish(Chain &c);
@@ -167,8 +137,6 @@ class SM16380Panel {
 
   sm16380::Encoder enc_;
   uint16_t *fb_ = nullptr, *pause_ = nullptr;
-  sm16380::Stream scanTmp_ = {};  // esPINDMD: a whole scan pass in PSRAM, cut into blocks
-  int scanBlocks_ = 0, scanPoolBlocks_ = 0;
   Chain scan_[2] = {}, prog_[2] = {}, cfg_ = {};
   int progIdx_ = 0, activeScan_ = 0, pendingScan_ = 0;
   uint32_t pendingTarget_ = 0;

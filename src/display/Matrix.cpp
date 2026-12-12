@@ -335,27 +335,33 @@ void Matrix::printLines(std::initializer_list<String> lines) {
 
 void Matrix::printTestPattern() {
   Lock lock;
-  constexpr int16_t BLOCK = 64;
-  const uint16_t colours[] = {color565(255, 0, 0), color565(0, 255, 0),
-                              color565(0, 0, 255), color565(255, 255, 255)};
+  // Bands of 8 rows, each in its own colour and with its number (0 at the
+  // top), so dark rows can be named exactly, e.g. one row driver chip of
+  // 8 rows. The number repeats every 32 columns.
+  constexpr int16_t BAND = 8;
+  constexpr int16_t LABEL_SPACING = 32;
+  const uint16_t colours[] = {
+      color565(255, 0, 0),   color565(0, 255, 0),     color565(0, 0, 255),
+      color565(255, 255, 0), color565(0, 255, 255),   color565(255, 0, 255),
+      color565(255, 128, 0), color565(255, 255, 255),
+  };
+  constexpr int16_t COLOURS = sizeof(colours) / sizeof(colours[0]);
   panel->clear();
-  for (int16_t block = 0; block * BLOCK < panel_width; block++) {
-    gfx().fillRect(block * BLOCK, 0, BLOCK, panel_height, colours[block % 4]);
+  for (int16_t band = 0; band * BAND < panel_height; band++) {
+    gfx().fillRect(0, band * BAND, panel_width, BAND, colours[band % COLOURS]);
   }
-  // Chip boundaries every 16 columns, rows 8, 24, 40, ... so a missing row
-  // in the middle of a panel stays visible
+  // Column chip boundaries every 16 columns
   for (int16_t x = 0; x < panel_width; x += 16) {
     gfx().drawFastVLine(x, 0, panel_height, 0);
   }
-  for (int16_t y = 8; y < panel_height; y += 16) {
-    gfx().drawFastHLine(0, y, panel_width, 0);
-  }
   gfx().setFont(nullptr);
-  gfx().setTextSize(2);
+  gfx().setTextSize(1);
   gfx().setTextColor(0);
-  for (int16_t block = 0; block * BLOCK < panel_width; block++) {
-    gfx().setCursor(block * BLOCK + 4, 12);
-    gfx().print(block + 1);
+  for (int16_t band = 0; band * BAND < panel_height; band++) {
+    for (int16_t x = 0; x < panel_width; x += LABEL_SPACING) {
+      gfx().setCursor(x + 4, band * BAND);
+      gfx().print(band);
+    }
   }
   panel->show();
 }
